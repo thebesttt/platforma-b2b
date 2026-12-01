@@ -21,7 +21,7 @@ Na perfectdata.pl nic nie zostało zainstalowane. Kod trafi na stronę dopiero p
 - **Kontrahenci:** karta firmy z rejestrów publicznych, sprawdzenie rachunku na białej liście VAT przed przelewem z kluczem zapytania MF, a do tego dwa sprawdzenia robione ręcznie: Krajowy Rejestr Zadłużonych i liczby ze sprawozdania finansowego, z których panel liczy, po ilu dniach firma płaci dostawcom.
 - **Audyt techniczny:** działa od początku. Od 28.11.2026 część RODO rozróżnia skrypty śledzące czekające na zgodę i ładowane przed nią oraz pliki cookie śledzące zapisywane przez serwer.
 - **Monitory i powiadomienia:** reguły opisane jednym zdaniem sprawdzane codziennie, alarm pomiaru Google Analytics i raport miesięczny dla klienta agencji. Powiadomienia na pulpicie, w zakładce Monitory i w porannym przeglądzie.
-- **Przed uruchomieniem (1.12.2026):** stan źródeł danych z e-mailem do administratora, gdy źródło przestanie działać, codzienny test kontraktu z API i lista „Pierwsze kroki” na pulpicie nowej firmy (odhaczana z danych, tylko z włączonych modułów). Plan uruchomienia krok po kroku jest w dokumencie „Uruchomienie panelu PerfectData na żywo”.
+- **Przed uruchomieniem (1.12.2026):** stan źródeł danych z e-mailem do administratora, gdy źródło przestanie działać, codzienny test kontraktu z API i lista „Pierwsze kroki” na pulpicie nowej firmy (odhaczana z danych, tylko z włączonych modułów). Plan uruchomienia krok po kroku jest w dokumencie „Uruchomienie panelu PerfectData na żywo”. Decyzje z 1.12.2026: na start adres od Render i bez wysyłki e-maili, płatne plany Render (usługa Starter i baza, razem ok. 13 USD miesięcznie), kroki 1-5 i 8 (Google i widżet później). Około 8.12.2026 przejście na `panel.perfectdata.pl` i pocztę przez Resend z subdomeną `send.perfectdata.pl` (DNS perfectdata.pl jest w Cloudflare). Termin startu do ustalenia.
 - **Platforma dla wielu firm:** pakiety Podstawowy i Rozszerzony z miesięcznym przydziałem AI, ekran administratora (firmy, zaproszenia, blokada, limity), logowanie dwuetapowe, eksport i usunięcie danych firmy, własne połączenia każdej firmy w Widoczności.
 - **Nabory dotacji:** wyszukiwarka naborów (AI szuka w internecie i podaje źródła) oraz przycisk, który pisze cały wniosek.
 - **Widoczność:** zakładka w module Audyt. Użytkownik wpisuje adres witryny i wgrywa paczkę z przycisku „Eksportuj” w Search Console albo dodaje jeden adres e-mail jako użytkownika i klika „Połącz”. Panel pokazuje, co poprawić najpierw w Google, gdzie stronę widać w odpowiedziach AI i co publikuje konkurencja.
@@ -496,7 +496,7 @@ Bez tego panel nie ruszy albo nie zrobi części pracy. Tych rzeczy nie da się 
 
 Decyzje:
 
-1. **Adres panelu:** subdomena perfectdata.pl czy adres z Render.
+1. **Adres panelu:** zdecydowane 1.12.2026. Na start adres z Render, około 8.12.2026 `panel.perfectdata.pl`. Do tego czasu panel nie wysyła e-maili: nie działa reset hasła, a alarmy o awariach widać tylko w Administracji.
 2. **Pytania, punkty i progi kwalifikatora.** Startowe są w panelu. Do przejrzenia z osobą, która odbiera zapytania. Osobno: czy pytanie o budżet ma zostać.
 3. **Progi umowne w wytycznych audytu.** Jest ich 11 oraz progi wyniku 85 i 60 pkt. Zespół SEO powinien je przejrzeć przed pracą z klientami, bo późniejsza zmiana to nowa wersja wytycznych.
 4. **Zakres wskaźników C2 i C3.** W wersji 2026-11-20 daty i źródła punktujemy tylko na artykułach. Na stronie głównej, stronie produktu i ofercie raport pokazuje „nie dotyczy”. Powód: wymaganie daty i linków do źródeł na stronie głównej nie jest dobrym SEO.
