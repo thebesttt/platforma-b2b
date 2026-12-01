@@ -4,7 +4,7 @@ Klikalny mockup całego panelu: 11 modułów w sześciu grupach menu (Pulpit, Sp
 
 | Moduł | Ekrany |
 |---|---|
-| Pulpit | Dziś, Monitory (zdanie zamienione na regułę, powiadomienia), Lista funkcji (92 funkcje ze stanem: działa w silniku, do zbudowania, czeka na zgodę Google i Meta) |
+| Pulpit | Dziś, Monitory (zdanie zamienione na regułę, powiadomienia), Lista funkcji (94 funkcje ze stanem: działa w silniku, do zbudowania, czeka na zgodę Google i Meta) |
 | Zapytania | Zapytania, Zasady kwalifikacji, Podgląd widżetu, Wyniki |
 | Klienci | Kontakty z rozwijanym „Co napisał klient”, Wiadomość z ekranem ryzyka i decyzją, Zapytania ofertowe, Potencjalni klienci (lista firm, treść oferty, drogi kontaktu z ryzykiem), Firmy z dotacjami UE, Kampanie e-mail (wersja dla każdego odbiorcy, ryzyko, wysyłka przez panel albo ze skrzynki), Wysyłka i dziennik |
 | Audyt AI | Raport, Wytyczne wskaźników, Przed i po, Cytowania w AI, Strony witryny |

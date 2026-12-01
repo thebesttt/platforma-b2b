@@ -146,7 +146,9 @@
         ["Administracja: firmy, zaproszenia, blokada, limity", "administracja", "silnik", "Tylko dla właściciela panelu. Widzi liczby o firmach, nie ich dane. Płatności panel nie obsługuje."],
         ["Logowanie dwuetapowe i wylogowanie z innych urządzeń", "bezpieczenstwo", "silnik", "Kod z aplikacji, kody zapasowe, unieważnianie sesji po zmianie hasła."],
         ["Eksport i usunięcie danych firmy", "bezpieczenstwo", "silnik", "Paczka ZIP bez haseł i sekretów. Usunięcie wymaga hasła i przepisania nazwy firmy."],
-        ["Monitory opisane jednym zdaniem i powiadomienia", "monitory", "silnik", "Panel rozpoznaje zdanie sam, AI tylko gdy nie umie (jedno użycie). Sprawdzanie codziennie rano, bez AI, tylko odczyt danych."]
+        ["Monitory opisane jednym zdaniem i powiadomienia", "monitory", "silnik", "Panel rozpoznaje zdanie sam, AI tylko gdy nie umie (jedno użycie). Sprawdzanie codziennie rano, bez AI, tylko odczyt danych."],
+        ["Stan źródeł danych z e-mailem do administratora, gdy źródło przestanie działać", "administracja", "silnik", "Po każdym zadaniu dziennym: BZP, TED, treść wyników, wykaz VAT i KRS, Google, poczta. E-mail przy awarii i przy powrocie."],
+        ["Pierwsze kroki na pulpicie nowej firmy", "pulpit", "silnik", "Odhaczane z danych, tylko z włączonych modułów, do ukrycia."]
       ]
     }
   ],
