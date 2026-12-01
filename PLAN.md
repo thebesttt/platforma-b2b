@@ -10,7 +10,7 @@ Na perfectdata.pl nic nie zostało zainstalowane. Kod trafi na stronę dopiero p
 
 ## Co jest gotowe
 
-- **Silnik:** aplikacja PHP z bazą PostgreSQL w repozytorium `platforma-b2b`, 220 testów na SQLite i PostgreSQL. Gotowa do uruchomienia w Render.
+- **Silnik:** aplikacja PHP z bazą PostgreSQL w repozytorium `platforma-b2b`, 221 testów na SQLite i PostgreSQL. Gotowa do uruchomienia w Render.
 - **Panel w wyglądzie PerfectData** (zmienna `APP_THEME=perfectdata` albo ustawienie firmy) z wyborem modułów w menu i pulpitem, który pokazuje tylko włączone moduły.
 - **Zapytania ze strony:** widżet do wklejenia jedną linią kodu, kwalifikator z jawną tabelą punktów, lista i karta zapytań, czat AI z bazy wiedzy, lejek i test dwóch wersji.
 - **Audyt AI:** 24 wskaźniki i 100 punktów z jednego pliku wytycznych, raport z linijką punktów i listą „Najpierw to”, „Przed i po”, strona wytycznych, raport dla klienta pod linkiem, audyt wielu stron z mapy witryny. Sprawdzony na prawdziwej stronie perfectdata.pl.
@@ -525,19 +525,25 @@ Potrzebne przed etapem 4:
 
 ## Co zostało sprawdzone
 
+### Wydanie w GitHub Actions (1.12.2026)
+
+- **Testy:** 221 na SQLite i PostgreSQL oraz obraz Docker, na commitach z 27.11 (biała lista VAT) i 28.11 (monitory, alarm pomiaru, raport miesięczny, zgoda na cookies), które wcześniej pchnęliśmy bez uruchamiania Actions.
+- **Test kontraktu z prawdziwymi API:** zielony. Pierwszy przebieg tego dnia pokazał, że metoda BZP `GetNoticeHtmlBodyById` nie zwraca treści ogłoszenia o zamówieniu ani o wyniku, choć wyszukiwarka i plany działały. Panel bierze teraz treść zapasowo z `GetNoticeQuery` po numerze ogłoszenia (tą samą metodą czytamy plany), na karcie przetargu, przy wynikach i w teście kontraktu. Po poprawce test odczytał 25 ogłoszeń o wyniku (37 umów, wykonawca i cena w każdej) i treść ogłoszenia o zamówieniu z terminem. Jeden przebieg w środku dnia nie dostał odpowiedzi od wyszukiwarki BZP, a powtórka kilka minut później przeszła.
+- **Bez wdrożenia:** silnik nie jest jeszcze uruchomiony w Render (etap 0), więc wydanie to przejście testów i kontraktu na gałęzi main.
+
 ### Monitory, pomiar i raport dla klienta (28.11.2026)
 
 - **220 testów** na SQLite i na PostgreSQL 16 (uruchomionym lokalnie, bo GitHub Actions czekają do 1 grudnia). Dziewięć nowych obejmuje: kalendarz świąt (Wielkanoc 2024-2027, Wigilia od 2025 r., tygodnie ze świętem), alarm pomiaru na danych przykładowych (dwa dni z rzędu, dzień z opóźnieniem pominięty, mała witryna, rzadkie zdarzenia, święto, za mało danych), alarm po pobraniu z GA4 (treść zapytania, powiadomienie raz, powrót do normy, ekran, pulpit z licznikiem w menu, poranny przegląd), rozpoznanie 11 zdań bez AI, zapis monitora z pierwszym sprawdzeniem, powiadomienie przy zmianie stanu, przetargi tylko nowsze niż ostatnie sprawdzenie, strona 404 i powrót, limit pakietu, izolację firm, zdanie rozpoznane przez AI z licznikiem użyć i odpowiedź AI spoza katalogu odrzuconą, raport miesięczny (sumy, porównania, zapytania, AI, audyty, zapytania z widżetu na www., link bez plików cookie, kod HTML w notatkach jako tekst, logo, zły kolor i zły plik, odświeżenie, wyłączenie linku, izolacja firm), szkic tworzony sam od 4. dnia miesiąca, sprawdzenie zgody na cookies na siedmiu przykładowych stronach.
 - **Biała lista VAT z 27.11.2026 przeszła też na PostgreSQL** (ten sam przebieg 220 testów).
 - **W przeglądarce** na danych przykładowych: monitor ze zdania (rozpoznanie, zapis, pierwsze sprawdzenie), raport (podgląd, udostępnienie, strona klienta bez plików cookie, wydruk do PDF), alarm pomiaru w „Dane i połączenia”, ekrany w szerokościach 1280, 390 i 320 bez poziomego przewijania. Lista monitorów na telefonie była tabelą, która nie mieściła się na ekranie: zamieniona na listę.
 - **Mockup:** 43 ekrany w 4 szerokościach bez błędów i bez poziomego przewijania. Rozpoznanie zdań w mockupie daje te same rodzaje reguł co silnik (8 z 8 zdań).
-- **Nie sprawdzono na prawdziwych usługach:** zapytania GA4 z metryką keyEvents na prawdziwej usłudze (format według dokumentacji Data API), testu na prawdziwym API w GitHub Actions (po 1 grudnia), wyglądu raportu wydrukowanego w Safari i Firefoksie.
+- **Nie sprawdzono na prawdziwych usługach:** zapytania GA4 z metryką keyEvents na prawdziwej usłudze (format według dokumentacji Data API), wyglądu raportu wydrukowanego w Safari i Firefoksie.
 
 ### Biała lista VAT przed przelewem (27.11.2026)
 
 - **211 testów** na SQLite (siedem nowych): suma kontrolna numeru rachunku, sprawdzenie rachunku z zapisem odpowiedzi i klucza MF (czas MF podany po polsku zapisany w UTC), opis wyniku zależny od kwoty, błędy wykrywane bez zapytania do MF (zła suma kontrolna, dzień z przyszłości, dzień sprzed 2020 r., zły format daty), błąd z API (dzień sprzed zakresu rejestru), blokada po odpowiedzi „za dużo zapytań”, dzienny przydział firmy i rezerwa na nocne odświeżanie, status VAT na dzień z przeszłości, karta firmy z formularzem i CSV (pole zaczynające się od znaku formuły dostaje apostrof), izolacja firm, sygnał o niedawnym przywróceniu do rejestru.
 - **Na prawdziwym API Ministerstwa Finansów** (z przeglądarki, 27.11.2026, kilkanaście zapytań): rachunek z wykazu Urzędu m.st. Warszawy dał TAK z kluczem, poprawny rachunek spoza wykazu NIE, rachunek z błędną sumą kontrolną błąd WL-111, dzień z przyszłości WL-103, dzień z 2019 r. WL-118, błędny NIP WL-115. Odpowiedzi testowe mają dokładnie ten format. Nasza suma kontrolna zgadza się z oceną API na prawdziwym numerze i na tym samym numerze z błędem. Odpowiedź wyszukiwania ma nowe pole `exemptionSmeDate`, którego panel nie potrzebuje.
-- **Testy w GitHub Actions nie były uruchamiane** do 1 grudnia, na prośbę właściciela. Zmiany są wypchnięte z oznaczeniem `[skip ci]`. Do zrobienia po 1 grudnia: testy na PostgreSQL i test kontraktu z API (doszło w nim sprawdzenie rachunku: TAK, NIE, WL-111, WL-103).
+- **GitHub Actions 1.12.2026:** 221 testów na SQLite i PostgreSQL oraz obraz Docker na zielono. Test kontraktu z prawdziwymi API przeszedł, z nowym sprawdzeniem rachunku na białej liście (TAK i NIE z kluczami MF, WL-111, WL-103). Ten sam test przeszedł już w poniedziałkowym przebiegu harmonogramu 30.11.
 - **W przeglądarce** na danych przykładowych: sprawdzenie rachunku (TAK, NIE, zła suma kontrolna), status na dzień, pobranie CSV, karta w szerokościach 1280, 390 i 320 bez poziomego przewijania.
 - **Mockup:** 41 ekranów w 4 szerokościach bez błędów i bez poziomego przewijania, sprawdzenie rachunku przeklikane, suma kontrolna w mockupie daje te same wyniki co silnik.
 
