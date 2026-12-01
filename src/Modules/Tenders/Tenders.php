@@ -94,7 +94,7 @@ final class Tenders
         if ($d || !$fetch || $tender['source'] !== 'bzp') {
             return $d;
         }
-        $html = (new BzpClient())->noticeHtml((string) $tender['external_id']);
+        $html = (new BzpClient())->noticeHtml((string) $tender['external_id'], $tender['notice_number'] ?? null);
         if ($html === null) {
             return [];
         }

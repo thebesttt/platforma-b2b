@@ -164,10 +164,17 @@ final class BzpClient
         }
     }
 
-    public function noticeHtml(string $objectId): ?string
+    /**
+     * Treść ogłoszenia w HTML. Najpierw po identyfikatorze, a gdy ta metoda nic nie zwróci, po numerze ogłoszenia
+     * (GetNoticeQuery, ta sama co dla planów). 1.12.2026 GetNoticeHtmlBodyById zwracała pustą treść dla ogłoszeń o zamówieniu i o wyniku.
+     */
+    public function noticeHtml(string $objectId, ?string $noticeNumber = null): ?string
     {
         $r = Http::get(self::BASE . '/GetNoticeHtmlBodyById?noticeId=' . rawurlencode($objectId));
-        return ($r['status'] === 200 && $r['body'] !== '') ? $r['body'] : null;
+        if ($r['status'] === 200 && trim((string) $r['body']) !== '') {
+            return $r['body'];
+        }
+        return $noticeNumber !== null && $noticeNumber !== '' ? $this->planHtml($noticeNumber) : null;
     }
 
     public static function normalize(array $row): array

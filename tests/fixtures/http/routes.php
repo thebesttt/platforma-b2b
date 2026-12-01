@@ -60,6 +60,9 @@ return [
     '#^POST https://api\.anthropic\.com/v1/messages\n.*Układasz pytania poboczne#s' => $claude(['questions' => site_questions()]),
 
     // Plany zamówień z BZP i zapowiedzi z TED (przed ogólnymi odpowiedziami BZP i TED niżej).
+    // Ogłoszenie, dla którego GetNoticeHtmlBodyById zwraca pustą treść (jak 1.12.2026): treść przychodzi z GetNoticeQuery po numerze.
+    '#^GET https://ezamowienia\.gov\.pl/mo-board/api/v1/Board/GetNoticeHtmlBodyById\?noticeId=pusta-tresc-1\n#' => ['status' => 200, 'body' => ''],
+    '#^GET https://ezamowienia\.gov\.pl/mo-board/api/v1/Board/GetNoticeQuery\?noticeNumber=2026%2FBZP%2000999999%2F01\n#' => $json(['html' => (string) file_get_contents(__DIR__ . '/bzp_result_jedna.html')]),
     ...require __DIR__ . '/plans.php',
     // Lista projektów z funduszy UE 2021-2027 (strona i plik CSV).
     ...require __DIR__ . '/eu.php',

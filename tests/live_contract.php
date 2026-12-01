@@ -54,7 +54,7 @@ $check('BZP: wyszukiwarka ogłoszeń', function () use (&$bzpRows, $need) {
 });
 $check('BZP: treść ogłoszenia i parser', function () use (&$bzpRows, $need) {
     $need((bool) $bzpRows, 'brak rekordów z poprzedniego kroku');
-    $html = (new BzpClient())->noticeHtml((string) $bzpRows[0]['objectId']);
+    $html = (new BzpClient())->noticeHtml((string) $bzpRows[0]['objectId'], $bzpRows[0]['noticeNumber'] ?? null);
     $need($html !== null, 'brak treści');
     $d = BzpNoticeParser::parse($html);
     $need(count(BzpNoticeParser::fields($html)) > 30, 'za mało punktów ogłoszenia');
@@ -77,7 +77,7 @@ $check('BZP: ogłoszenia o wyniku (kto wygrał i za ile)', function () use ($nee
     $client = new BzpClient();
     foreach (array_slice($rows, 0, 25) as $row) {
         $fromSearch = BzpClient::normalizeResult($row);
-        $html = $client->noticeHtml((string) $row['objectId']);
+        $html = $client->noticeHtml((string) $row['objectId'], $row['noticeNumber'] ?? null);
         $need($html !== null, 'brak treści ogłoszenia ' . $row['objectId']);
         $parsed = BzpNoticeParser::results($html);
         $need((bool) $parsed['parts'], 'parser nie rozpoznał ogłoszenia ' . $row['objectId'] . ' (' . ($row['noticeNumber'] ?? '') . ')');

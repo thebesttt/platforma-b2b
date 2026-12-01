@@ -99,7 +99,7 @@ final class Results
         }
         $db = Db::get();
         $cand = $db->all(
-            "SELECT external_id, MAX(cpv_all) AS cpv_all, MAX(published_at) AS published_at FROM tender_results
+            "SELECT external_id, MAX(notice_number) AS notice_number, MAX(cpv_all) AS cpv_all, MAX(published_at) AS published_at FROM tender_results
               WHERE source = 'bzp' AND details_fetched_at IS NULL GROUP BY external_id ORDER BY MAX(published_at) DESC LIMIT 4000"
         );
         if (!$cand) {
@@ -125,7 +125,7 @@ final class Results
             if (microtime(true) > $deadline) {
                 break;
             }
-            $html = $client->noticeHtml((string) $c['external_id']);
+            $html = $client->noticeHtml((string) $c['external_id'], $c['notice_number'] ?? null);
             if ($html === null) {
                 continue; // błąd sieci: spróbujemy przy następnym uruchomieniu
             }
@@ -316,9 +316,9 @@ final class Results
         $ocid = (string) ($tender['ocid'] ?? '') ?: (string) (json_in($tender['raw_json'] ?? null)['tenderId'] ?? '');
         $rows = self::byOcid($ocid);
         if ($fetch && $rows) {
-            $pending = array_unique(array_column(array_filter($rows, static fn (array $r) => !$r['details_fetched_at']), 'external_id'));
-            foreach (array_slice($pending, 0, 2) as $ext) {
-                $html = (new BzpClient())->noticeHtml((string) $ext);
+            $pending = array_column(array_filter($rows, static fn (array $r) => !$r['details_fetched_at']), 'notice_number', 'external_id');
+            foreach (array_slice($pending, 0, 2, true) as $ext => $number) {
+                $html = (new BzpClient())->noticeHtml((string) $ext, $number);
                 if ($html !== null) {
                     self::applyDetails((string) $ext, BzpNoticeParser::results($html));
                 }
