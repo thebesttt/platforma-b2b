@@ -71,6 +71,7 @@ return static function (Router $r): void {
     $r->post('/w/{id}/lead', [WidgetController::class, 'lead'], ['csrf' => false]);
 
     $r->get('/pulpit', [DashboardController::class, 'index'], $a);
+    $r->post('/pulpit/pierwsze-kroki/ukryj', [DashboardController::class, 'hideFirstSteps'], $a);
     // Monitory opisane jednym zdaniem i powiadomienia z nich
     $r->get('/monitory', [MonitorController::class, 'index'], $a);
     $r->post('/monitory', [MonitorController::class, 'save'], $a);

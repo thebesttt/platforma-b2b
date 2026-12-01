@@ -50,7 +50,7 @@ final class AdminController extends Controller
         return $this->view('admin/index', [
             'firms' => $firms, 'invites' => Invites::pending(), 'limits' => Plans::limits(), 'link' => is_string($link) ? $link : null,
             'totals' => ['calls' => array_sum(array_column($firms, 'ops')) + array_sum(array_column($firms, 'chat')), 'tokens' => array_sum(array_column($firms, 'tokens'))],
-            'mailOn' => Mailer::enabled(), 'title' => 'Administracja platformy',
+            'mailOn' => Mailer::enabled(), 'health' => \App\Modules\Notify\SourceHealth::overview(), 'title' => 'Administracja platformy',
         ]);
     }
 

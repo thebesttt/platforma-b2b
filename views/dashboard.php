@@ -54,6 +54,25 @@ $lead = $leads[0] ?? null;
   <?php if ($has('kontrahenci')): ?><div class="card<?= $stats['alerts'] ? ' alert' : '' ?>"><div class="stat-label">Alerty kontrahentów</div><div class="stat-value"<?= $stats['alerts'] ? ' style="color:var(--high)"' : '' ?>><?= $stats['alerts'] ?></div><div class="stat-note"><?= $stats['alerts'] ? e(truncate((string) $alerts[0]['detail'], 60)) : 'obserwowane firmy bez zmian' ?></div></div><?php endif ?>
 </section>
 
+<?php if (!empty($firstSteps)): ?>
+<section class="card" id="pierwsze-kroki" aria-labelledby="t-first">
+  <div class="between" style="gap:12px;flex-wrap:wrap">
+    <h2 id="t-first" style="margin:0">Pierwsze kroki: <?= (int) $firstSteps['done'] ?> z <?= (int) $firstSteps['total'] ?></h2>
+    <form method="post" action="/pulpit/pierwsze-kroki/ukryj"><?= csrf_field() ?><button class="btn ghost sm" type="submit">Ukryj listę</button></form>
+  </div>
+  <p class="small muted" style="margin:4px 0 12px">Po tych krokach panel pracuje sam. Panel odhacza je, gdy zobaczy dane.</p>
+  <ul class="list-plain">
+    <?php foreach ($firstSteps['steps'] as $s): ?>
+      <li<?= $s['done'] ? ' class="muted"' : '' ?>>
+        <span class="chip <?= $s['done'] ? 'low' : 'neutral' ?>"><?= $s['done'] ? 'zrobione' : 'do zrobienia' ?></span>
+        <?php if ($s['done']): ?><b style="margin-left:6px"><?= e($s['title']) ?></b><?php else: ?><a href="<?= e($s['url']) ?>" style="margin-left:6px;font-weight:600"><?= e($s['title']) ?></a><?php endif ?>
+        <?php if (!$s['done']): ?><div class="small muted" style="margin-top:4px"><?= e($s['why']) ?></div><?php endif ?>
+      </li>
+    <?php endforeach ?>
+  </ul>
+</section>
+<?php endif ?>
+
 <div class="cols">
   <div class="main stack">
   <?php if ($has('zapytania')): ?>

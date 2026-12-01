@@ -9,6 +9,34 @@ use App\Core\Plans;
   <p class="muted small">Widzisz liczby o firmach, nie ich dane. W tym miesiącu wszystkie firmy zużyły <?= num_pl($totals['calls']) ?> <?= plural((int) $totals['calls'], 'użycie', 'użycia', 'użyć') ?> AI (<?= num_pl($totals['tokens']) ?> tokenów).</p>
 </header>
 
+<?php $hl = $health['latest']; $chip = ['ok' => 'low', 'warn' => 'mid', 'bad' => 'high', 'off' => 'neutral']; ?>
+<section class="card flush" id="zrodla" aria-labelledby="ad-src">
+  <div class="card-head"><h2 id="ad-src">Stan źródeł danych</h2><?php if ($health['at']): ?><span class="small muted">po zadaniu dziennym <?= e(local_dt((string) $health['at'])) ?></span><?php endif ?></div>
+  <?php if (!$hl): ?>
+    <p class="muted small" style="padding:0 20px 18px">Stan pojawi się po pierwszym zadaniu dziennym (GitHub Actions, codziennie rano). Gdy źródło przestanie działać, administratorzy z ADMIN_EMAILS dostaną e-mail.</p>
+  <?php else: ?>
+  <ul class="list-plain" style="padding:0 20px 8px">
+    <?php foreach (App\Modules\Notify\SourceHealth::NAMES as $k => $name): if (!isset($hl[$k])) continue; $c = $hl[$k]; ?>
+      <li>
+        <span class="chip <?= $chip[$c['status']] ?? 'neutral' ?>"><?= e(App\Modules\Notify\SourceHealth::STATES[$c['status']] ?? $c['status']) ?></span>
+        <b style="margin-left:6px"><?= e($name) ?></b> <span class="small muted"><?= e((string) $c['value']) ?></span>
+        <div class="small" style="margin-top:4px"><?= e((string) $c['detail']) ?><?php if ($c['status'] !== 'ok' && $c['status'] !== 'off'): ?> <span class="muted">Ostatnio działało: <?= $health['lastOk'][$k] ? e(local_dt((string) $health['lastOk'][$k], 'd.m.Y')) : 'brak w historii' ?>.</span><?php endif ?></div>
+      </li>
+    <?php endforeach ?>
+  </ul>
+  <details style="padding:0 20px 18px">
+    <summary class="small">Ostatnie przebiegi (<?= count($health['history']) ?>)</summary>
+    <div class="table-wrap" style="margin-top:8px"><table>
+      <thead><tr><th scope="col">Przebieg</th><th scope="col">BZP</th><th scope="col">TED</th><th scope="col">Treść wyników</th><th scope="col">Firmy</th><th scope="col">Google</th></tr></thead>
+      <tbody><?php foreach ($health['history'] as $h): $hc = $h['checks']; ?>
+        <tr><td class="small"><?= e(local_dt($h['at'], 'd.m H:i')) ?></td>
+          <?php foreach (['bzp', 'ted', 'bzp_results', 'vat', 'google'] as $k): ?><td class="small"><?php if (isset($hc[$k])): ?><span class="chip <?= $chip[$hc[$k]['status']] ?? 'neutral' ?>"><?= e((string) $hc[$k]['value']) ?></span><?php else: ?>-<?php endif ?></td><?php endforeach ?></tr>
+      <?php endforeach ?></tbody>
+    </table></div>
+  </details>
+  <?php endif ?>
+</section>
+
 <section class="card flush" id="firmy" aria-labelledby="ad-firms">
   <div class="card-head"><h2 id="ad-firms">Firmy</h2><span class="chip neutral"><?= count($firms) ?></span></div>
   <div class="table-wrap"><table>

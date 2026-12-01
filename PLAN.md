@@ -10,7 +10,7 @@ Na perfectdata.pl nic nie zostało zainstalowane. Kod trafi na stronę dopiero p
 
 ## Co jest gotowe
 
-- **Silnik:** aplikacja PHP z bazą PostgreSQL w repozytorium `platforma-b2b`, 221 testów na SQLite i PostgreSQL. Gotowa do uruchomienia w Render.
+- **Silnik:** aplikacja PHP z bazą PostgreSQL w repozytorium `platforma-b2b`, 224 testy na SQLite i PostgreSQL. Gotowa do uruchomienia w Render.
 - **Panel w wyglądzie PerfectData** (zmienna `APP_THEME=perfectdata` albo ustawienie firmy) z wyborem modułów w menu i pulpitem, który pokazuje tylko włączone moduły.
 - **Zapytania ze strony:** widżet do wklejenia jedną linią kodu, kwalifikator z jawną tabelą punktów, lista i karta zapytań, czat AI z bazy wiedzy, lejek i test dwóch wersji.
 - **Audyt AI:** 24 wskaźniki i 100 punktów z jednego pliku wytycznych, raport z linijką punktów i listą „Najpierw to”, „Przed i po”, strona wytycznych, raport dla klienta pod linkiem, audyt wielu stron z mapy witryny. Sprawdzony na prawdziwej stronie perfectdata.pl.
@@ -21,6 +21,7 @@ Na perfectdata.pl nic nie zostało zainstalowane. Kod trafi na stronę dopiero p
 - **Kontrahenci:** karta firmy z rejestrów publicznych, sprawdzenie rachunku na białej liście VAT przed przelewem z kluczem zapytania MF, a do tego dwa sprawdzenia robione ręcznie: Krajowy Rejestr Zadłużonych i liczby ze sprawozdania finansowego, z których panel liczy, po ilu dniach firma płaci dostawcom.
 - **Audyt techniczny:** działa od początku. Od 28.11.2026 część RODO rozróżnia skrypty śledzące czekające na zgodę i ładowane przed nią oraz pliki cookie śledzące zapisywane przez serwer.
 - **Monitory i powiadomienia:** reguły opisane jednym zdaniem sprawdzane codziennie, alarm pomiaru Google Analytics i raport miesięczny dla klienta agencji. Powiadomienia na pulpicie, w zakładce Monitory i w porannym przeglądzie.
+- **Przed uruchomieniem (1.12.2026):** stan źródeł danych z e-mailem do administratora, gdy źródło przestanie działać, codzienny test kontraktu z API i lista „Pierwsze kroki” na pulpicie nowej firmy (odhaczana z danych, tylko z włączonych modułów). Plan uruchomienia krok po kroku jest w dokumencie „Uruchomienie panelu PerfectData na żywo”.
 - **Platforma dla wielu firm:** pakiety Podstawowy i Rozszerzony z miesięcznym przydziałem AI, ekran administratora (firmy, zaproszenia, blokada, limity), logowanie dwuetapowe, eksport i usunięcie danych firmy, własne połączenia każdej firmy w Widoczności.
 - **Nabory dotacji:** wyszukiwarka naborów (AI szuka w internecie i podaje źródła) oraz przycisk, który pisze cały wniosek.
 - **Widoczność:** zakładka w module Audyt. Użytkownik wpisuje adres witryny i wgrywa paczkę z przycisku „Eksportuj” w Search Console albo dodaje jeden adres e-mail jako użytkownika i klika „Połącz”. Panel pokazuje, co poprawić najpierw w Google, gdzie stronę widać w odpowiedziach AI i co publikuje konkurencja.
@@ -417,7 +418,7 @@ Przetargi, oferty, kontrahenci, kontakty i wiadomości działają w silniku od r
 1. **E-maile:** zbudowane (poranny przegląd z przetargami, zapytaniami i alertami, reset hasła, zaproszenia).
 2. **Konto i zespół:** zaproszenia e-mailem, logowanie dwuetapowe, eksport danych firmy i usunięcie konta firmy są. Do zrobienia: potwierdzenie adresu e-mail przy rejestracji otwartej dla wszystkich (przy zaproszeniach adres jest potwierdzony linkiem).
 3. **AI:** każdy pakiet ma miesięczny przydział użyć AI i osobny przydział odpowiedzi czatu. Zużycie tokenów jest zapisywane w dzienniku i na ekranie administratora.
-4. **Kopie i awarie:** kopie zapasowe bazy. Powiadomienie o nieudanym imporcie już działa (GitHub wysyła e-mail).
+4. **Kopie i awarie:** płatna baza w Render ma odtwarzanie do wybranej chwili (3 dni wstecz w planie Hobby, 7 w Pro). Do zrobienia przy starcie: jedna próba odtworzenia. Stan źródeł danych z e-mailem do administratora działa od 1.12.2026 (Administracja → Stan źródeł danych), test kontraktu z API idzie codziennie.
 5. **Firmy spoza wykazu VAT:** firmy dodane z wyszukiwania w CEIDG mają już nazwę, adres i formę prawną z CEIDG, także gdy nie ma ich w wykazie VAT. Do zrobienia: sprawdzenie pojedynczej firmy w CEIDG po NIP-ie z karty kontrahenta.
 
 Do sprawdzenia po wdrożeniu: czy rejestr decyzji UOKiK przyjmuje połączenia z serwera we Frankfurcie. Jeśli nie, decyzje wgrywa się ręcznie w Ustawienia → Decyzje UOKiK (minuta raz w tygodniu).
@@ -524,6 +525,11 @@ Potrzebne przed etapem 4:
   - opinii o kampaniach e-mail: wysyłka przez panel do odbiorców ze zgodą (platforma jako pośrednik), stopka i wypisanie oraz wykorzystanie listy projektów UE i planów zamówień do kontaktu.
 
 ## Co zostało sprawdzone
+
+### Przed uruchomieniem: stan źródeł i pierwsze kroki (1.12.2026)
+
+- **224 testy** na SQLite i PostgreSQL (lokalnie). Trzy nowe: reguły stanu źródeł (zero ogłoszeń po dniu roboczym, po niedzieli i po Bożym Narodzeniu, przypadek z 1.12: 0 z 40 treści ogłoszeń o wyniku, limit wykazu VAT, Google, zadania z wyjątkiem, brak poczty), e-mail do administratorów tylko przy zmianie stanu i przy powrocie, ekran administracji z historią, zapis stanu przez prawdziwe zadanie dzienne, „Pierwsze kroki” odhaczane z danych, tylko z włączonych modułów, ukrywane dla jednej firmy.
+- **W przeglądarce:** pulpit z listą kroków i administracja ze stanem źródeł w szerokościach 1280, 390 i 320 bez poziomego przewijania.
 
 ### Wydanie w GitHub Actions (1.12.2026)
 

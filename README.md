@@ -154,7 +154,7 @@ Docelowym rozwiązaniem może być mały serwer pośredniczący w Polsce.
 ## Testy
 
 ```bash
-php tests/run.php                                           # 221 testów, SQLite, bez sieci
+php tests/run.php                                           # 224 testy, SQLite, bez sieci
 TEST_DATABASE_URL=postgres://… php tests/run.php            # te same testy na PostgreSQL
 php tests/live_contract.php                                 # prawdziwe API: BZP, TED, VAT, KRS, UOKiK
 sh tests/smoke.sh http://localhost:10000                    # test dymny działającej instancji
@@ -167,7 +167,8 @@ Workflowy w GitHub Actions:
 
 - `ci.yml`: testy na SQLite i PostgreSQL, budowa obrazu Docker i test dymny kontenera z bazą (nagłówki, pliki statyczne, rejestracja z kodem, zapis formularza, zadania cykliczne).
 - `rehearsal.yml` (na żądanie): próba generalna na prawdziwych danych. Pełny import z BZP i TED do PostgreSQL, dopasowanie do przykładowych profili, parser na 40 losowych ogłoszeniach, strony aplikacji i szkice ofert na prawdziwych ogłoszeniach, karty prawdziwych firm.
-- `live-api.yml` (co tydzień): czy publiczne API nie zmieniły formatu.
+- `live-api.yml` (codziennie): czy publiczne API nie zmieniły formatu. GitHub wysyła e-mail o nieudanym przebiegu.
+- Stan źródeł danych: po każdym zadaniu dziennym panel zapisuje liczby (ogłoszenia z BZP i TED, treść ogłoszeń o wyniku, odświeżone firmy, pobrania z Google, poczta) i ocenia je regułami. Gdy źródło przestaje działać, administratorzy z `ADMIN_EMAILS` dostają e-mail, drugi przy powrocie. Stan i historia: Administracja → Stan źródeł danych.
 - `daily.yml`: codzienny import.
 
 ## Ograniczenia, o których warto wiedzieć

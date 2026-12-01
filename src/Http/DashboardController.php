@@ -106,6 +106,14 @@ final class DashboardController extends Controller
         $deadlines = array_slice($deadlines, 0, 6);
 
         $notices = \App\Modules\Notify\Notices::recent($org, 4);
-        return $this->view('dashboard', compact('matches', 'stats', 'alerts', 'resolved', 'mySections', 'profiles', 'receivables', 'import', 'messages', 'mods', 'leads', 'pages', 'deadlines', 'notices') + ['title' => 'Pulpit']);
+        $firstSteps = \App\Modules\Notify\FirstSteps::forDashboard(\App\Core\Auth::org());
+        return $this->view('dashboard', compact('matches', 'stats', 'alerts', 'resolved', 'mySections', 'profiles', 'receivables', 'import', 'messages', 'mods', 'leads', 'pages', 'deadlines', 'notices', 'firstSteps') + ['title' => 'Pulpit']);
+    }
+
+    /** Ukrycie listy „Pierwsze kroki” dla całej firmy. */
+    public function hideFirstSteps(\App\Core\Request $r): \App\Core\Response
+    {
+        \App\Modules\Notify\FirstSteps::hide($this->orgId());
+        return $this->redirect('/pulpit', 'Lista „Pierwsze kroki” ukryta. Każdy krok znajdziesz w menu.');
     }
 }

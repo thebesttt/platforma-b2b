@@ -1,9 +1,9 @@
 name: Kontrakt z API (BZP, TED, VAT, KRS, UOKiK)
 
-# Co tydzień i na żądanie: czy publiczne API nie zmieniły formatu odpowiedzi.
+# Codziennie i na żądanie: czy publiczne API nie zmieniły formatu odpowiedzi. GitHub wysyła e-mail o nieudanym przebiegu.
 on:
   schedule:
-    - cron: '37 5 * * 1'
+    - cron: '37 5 * * *'
   workflow_dispatch:
 
 jobs:

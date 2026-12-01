@@ -163,6 +163,12 @@ final class CronController
         } catch (\Throwable $e) {
             $out['digest'] = ['error' => $e->getMessage()];
         }
+        // Stan źródeł danych: liczby z tego przebiegu, e-mail do administratorów, gdy źródło przestanie działać.
+        try {
+            $out['health'] = \App\Modules\Notify\SourceHealth::record($out);
+        } catch (\Throwable $e) {
+            $out['health'] = ['error' => $e->getMessage()];
+        }
         $db = Db::get();
         $db->run('DELETE FROM sessions WHERE expires_at < ?', [time()]);
         $db->run('DELETE FROM kv WHERE expires_at IS NOT NULL AND expires_at < ?', [time()]);

@@ -66,7 +66,7 @@ final class Results
         } catch (\Throwable $e) {
             $errors[] = 'Wyniki BZP, treść ogłoszeń: ' . $e->getMessage();
         }
-        $out = ['rows' => $saved, 'details' => $details, 'alerts' => $alerts, 'errors' => $errors];
+        $out = ['rows' => $saved, 'details' => $details, 'details_tried' => self::$lastTried, 'alerts' => $alerts, 'errors' => $errors];
         Kv::set('import:results:last', $out + ['at' => now_utc()]);
         return $out;
     }
@@ -92,8 +92,12 @@ final class Results
      * Doczytuje treść ogłoszeń o wyniku: ceny, liczbę ofert, wartość umowy. Najpierw ogłoszenia z branż, które ktoś ma w profilu,
      * potem najnowsze. Zwraca liczbę odczytanych ogłoszeń.
      */
+    /** Ile ogłoszeń o wyniku próbowało pobrać ostatnie fetchDetails: stan źródeł porównuje to z liczbą odczytanych. */
+    public static int $lastTried = 0;
+
     public static function fetchDetails(int $limit = 400, int $seconds = 240): int
     {
+        self::$lastTried = 0;
         if ($limit <= 0) {
             return 0;
         }
@@ -125,6 +129,7 @@ final class Results
             if (microtime(true) > $deadline) {
                 break;
             }
+            self::$lastTried++;
             $html = $client->noticeHtml((string) $c['external_id'], $c['notice_number'] ?? null);
             if ($html === null) {
                 continue; // błąd sieci: spróbujemy przy następnym uruchomieniu
