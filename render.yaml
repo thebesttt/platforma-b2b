@@ -1,9 +1,11 @@
 # Blueprint Render.com: Dashboard → New → Blueprint → wybierz to repozytorium.
-# Tworzy aplikację (Docker) i bazę PostgreSQL. Darmowa baza na Render ma ograniczony czas życia -
-# przed startem sprzedaży przejdź na płatny plan bazy albo ustaw DATABASE_URL na bazę w Neon (darmowy plan bez limitu czasu).
+# Tworzy aplikację (Docker) i bazę PostgreSQL na płatnych planach (decyzja z 1.12.2026):
+# usługa Starter (bez usypiania) i baza Basic 256 MB z 1 GB dysku (kopie i odtwarzanie do wybranej chwili).
+# Na próbę bez kosztów zmień oba plany na free (darmowa baza wygasa po 30 dniach) albo ustaw DATABASE_URL na bazę w Neon.
 databases:
   - name: platforma-db
-    plan: free
+    plan: basic-256mb
+    diskSizeGB: 1
     region: frankfurt
     databaseName: platforma
     user: platforma
@@ -12,7 +14,7 @@ services:
   - type: web
     name: platforma-b2b
     runtime: docker
-    plan: free
+    plan: starter
     region: frankfurt
     branch: main
     healthCheckPath: /zdrowie
