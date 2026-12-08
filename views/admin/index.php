@@ -37,6 +37,25 @@ use App\Core\Plans;
   <?php endif ?>
 </section>
 
+<section class="card flush" id="bledy" aria-labelledby="ad-err">
+  <div class="card-head"><h2 id="ad-err">Błędy aplikacji</h2><span class="small muted">ostatnie <?= App\Core\ErrorLog::KEEP_DAYS ?> dni</span></div>
+  <?php if (!$errors): ?>
+    <p class="empty small" style="margin:0 20px 18px">Brak błędów w ostatnich <?= App\Core\ErrorLog::KEEP_DAYS ?> dniach. Gdy strona, widżet albo zadanie dzienne zakończy się błędem, pojawi się tutaj.</p>
+  <?php else: ?>
+  <ul class="list-plain" style="padding:0 20px 8px">
+    <?php foreach ($errors as $er): ?>
+      <li>
+        <span class="chip <?= $er['last_at'] >= gmdate('Y-m-d H:i:s', time() - 86400) ? 'mid' : 'neutral' ?>"><?= num_pl((int) $er['hits']) ?> <?= plural((int) $er['hits'], 'raz', 'razy', 'razy') ?></span>
+        <b style="margin-left:6px"><?= e((string) $er['kind']) ?></b> <span class="small muted">ostatnio <?= e(local_dt((string) $er['last_at'])) ?><?= $er['first_at'] !== $er['last_at'] ? ', pierwszy raz ' . e(local_dt((string) $er['first_at'])) : '' ?></span>
+        <div class="small" style="margin-top:4px;overflow-wrap:anywhere"><?= e((string) $er['message']) ?></div>
+        <div class="small muted" style="overflow-wrap:anywhere"><?= e(trim(($er['method'] ? $er['method'] . ' ' : '') . (string) $er['path'])) ?><?= $er['path'] && $er['place'] ? ', ' : '' ?><?= e((string) $er['place']) ?></div>
+      </li>
+    <?php endforeach ?>
+  </ul>
+  <p class="small muted" style="padding:0 20px 18px">Adresy e-mail, numery i tokeny są zamaskowane. Pełny opis błędu jest w logach usługi w Render.</p>
+  <?php endif ?>
+</section>
+
 <section class="card flush" id="firmy" aria-labelledby="ad-firms">
   <div class="card-head"><h2 id="ad-firms">Firmy</h2><span class="chip neutral"><?= count($firms) ?></span></div>
   <div class="table-wrap"><table>

@@ -135,6 +135,10 @@ final class Http
         foreach ($routes as $pattern => $file) {
             // Wzorzec dopasowujemy do „METODA adres” oraz treści zapytania w kolejnej linii (np. rozróżnienie zapytań do AI).
             if (preg_match($pattern, $method . ' ' . $url . "\n" . $body)) {
+                // Funkcja: odpowiedź zależna od kolejnego wywołania (np. przeciążenie, a potem sukces).
+                if ($file instanceof \Closure) {
+                    $file = $file($method, $url, $body);
+                }
                 if (is_array($file)) {
                     return $file + ['headers' => []];
                 }

@@ -19,6 +19,19 @@ $robots = "User-agent: *\nDisallow: /koszyk\n\nUser-agent: GPTBot\nDisallow: /\n
 $article = 'sklep-przykladowy\.example/poradnik/ekspres-cisnieniowy-do-domu';
 
 return [
+    // Ponowienia zapytań do AI: kolejne wywołania liczone w $GLOBALS['fx_ai'] (test zeruje licznik).
+    '#^POST https://api\.anthropic\.com/v1/messages\n.*Test ponowienia: (przeciazenie-raz|zawsze-przeciazenie|limit-czasu|zerwane|zly-klucz)#s' => static function (string $method, string $url, string $body) use ($claude, $json): array {
+        preg_match('/Test ponowienia: ([a-z-]+)/', $body, $m);
+        $n = ($GLOBALS['fx_ai'][$m[1] ?? ''] = ($GLOBALS['fx_ai'][$m[1] ?? ''] ?? 0) + 1);
+        $overloaded = $json(['type' => 'error', 'error' => ['type' => 'overloaded_error', 'message' => 'Overloaded']], 529) + ['headers' => ['retry-after' => ['3']]];
+        return match ($m[1] ?? '') {
+            'przeciazenie-raz' => $n === 1 ? $overloaded : $claude(['wynik' => 'po ponowieniu']),
+            'zawsze-przeciazenie' => $overloaded,
+            'limit-czasu' => ['status' => 0, 'body' => '', 'error' => 'Operation timed out after 40001 milliseconds with 0 bytes received'],
+            'zerwane' => $n === 1 ? ['status' => 0, 'body' => '', 'error' => 'Could not resolve host: api.anthropic.com'] : $claude(['wynik' => 'po zerwaniu']),
+            default => $json(['type' => 'error', 'error' => ['type' => 'authentication_error', 'message' => 'invalid x-api-key']], 401),
+        };
+    },
     // Audyt treści: strona przykładowa, jej robots.txt, strona kontaktowa i odpowiedzi dla botów.
     '#^GET https://sklep-przykladowy\.example/robots\.txt\n#' => $page($robots),
     '#^GET http://' . $article . '\n#' => $page('', 301, ['location' => [SITE_URL]]),

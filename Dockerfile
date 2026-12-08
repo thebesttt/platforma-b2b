@@ -20,7 +20,7 @@ RUN { \
       echo 'variables_order = "EGPCS"'; \
       echo 'session.use_strict_mode = 1'; \
     } > /usr/local/etc/php/conf.d/platforma.ini \
- && a2enmod rewrite headers >/dev/null \
+ && a2enmod rewrite headers deflate >/dev/null \
  && sed -ri 's#/var/www/html#/var/www/app/public#g' /etc/apache2/sites-available/000-default.conf \
  && { \
       echo 'ServerTokens Prod'; \
@@ -38,6 +38,10 @@ RUN { \
       echo '  MaxSpareServers 4'; \
       echo '  MaxRequestWorkers ${APACHE_MAX_WORKERS}'; \
       echo '  MaxConnectionsPerChild 300'; \
+      echo '</IfModule>'; \
+      echo '# Kompresja tekstu (strony, style, skrypty, JSON, CSV). Pliki .docx, .zip i obrazy są już skompresowane.'; \
+      echo '<IfModule mod_deflate.c>'; \
+      echo '  AddOutputFilterByType DEFLATE text/html text/plain text/css text/csv text/javascript application/javascript application/json application/xml image/svg+xml'; \
       echo '</IfModule>'; \
     } > /etc/apache2/conf-enabled/platforma.conf
 

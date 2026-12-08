@@ -127,22 +127,36 @@
     return s;
   }
 
+  /**
+   * Limit czasu na odpowiedź panelu (ms). Czat czeka dłużej, bo odpowiada model AI (po stronie serwera najwyżej ok. 80 s).
+   * Po przekroczeniu widżet pokazuje komunikat, a odwiedzający może spróbować jeszcze raz.
+   */
+  var TIMEOUT = { start: 20000, answer: 20000, lead: 30000, ask: 90000 };
+
   /** Zapytanie do panelu. Treść idzie jako text/plain, więc przeglądarka nie wysyła zapytania wstępnego. */
   function api(action, data) {
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timedOut = false;
+    var timer = ctrl ? setTimeout(function () { timedOut = true; ctrl.abort(); }, TIMEOUT[action] || 20000) : null;
     return fetch(CFG.base + '/w/' + CFG.id + '/' + action, {
       method: 'POST',
       mode: 'cors',
       credentials: 'omit',
       headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-      body: JSON.stringify(data || {})
+      body: JSON.stringify(data || {}),
+      signal: ctrl ? ctrl.signal : undefined
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) {
+        clearTimeout(timer);
         j.status = r.status;
         if (!j.ok && !j.error) j.error = 'Coś poszło nie tak. Spróbuj ponownie za chwilę.';
         return j;
       });
     }, function () {
-      return { ok: false, status: 0, error: 'Brak połączenia. Sprawdź internet i spróbuj ponownie.' };
+      clearTimeout(timer);
+      return timedOut
+        ? { ok: false, status: 0, timeout: true, error: 'Odpowiedź trwa za długo. Sprawdź połączenie i spróbuj ponownie.' }
+        : { ok: false, status: 0, error: 'Brak połączenia. Sprawdź internet i spróbuj ponownie.' };
     });
   }
 
@@ -232,7 +246,8 @@
       });
     }).then(function (j) {
       S.sending = false;
-      if (j.ok) {
+      // 409: zapytanie z tej rozmowy już jest zapisane (np. pierwsza próba doszła, ale odpowiedź nie zdążyła wrócić).
+      if (j.ok || j.status === 409) {
         S.screen = 'done';
         S.thanks = j.thanks || S.texts.thanks || 'Dziękujemy. Odezwiemy się wkrótce.';
         render(true);

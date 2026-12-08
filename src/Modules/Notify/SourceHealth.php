@@ -29,11 +29,14 @@ final class SourceHealth
         'eu' => 'Lista projektów z funduszy UE',
         'mail' => 'Poczta: poranny przegląd',
         'tasks' => 'Pozostałe zadania dzienne',
+        'app' => 'Błędy aplikacji',
     ];
     public const STATES = ['ok' => 'działa', 'warn' => 'do sprawdzenia', 'bad' => 'nie działa', 'off' => 'nie dotyczy'];
     public const KEEP_DAYS = 60;
     /** Przy co najmniej tylu próbach pobrania treści zero odczytanych to awaria, nie przypadek. */
     public const MIN_TRIED = 5;
+    /** Od tylu błędów aplikacji w ciągu doby stan to „nie działa” (z e-mailem do administratorów), mniej to „do sprawdzenia”. */
+    public const APP_ERRORS_BAD = 10;
 
     public static function today(): string
     {
@@ -146,6 +149,20 @@ final class SourceHealth
             }
         }
         $set('tasks', $broken ? 'warn' : 'ok', $broken ? count($broken) . ' z błędem' : 'bez błędów', $broken ? 'Nie zakończyły się: ' . implode('; ', $broken) . '.' : 'Wszystkie zadania zakończone.');
+        // Błędy aplikacji z ostatniej doby (dziennik w Administracji): strony, widżet i zadania zakończone wyjątkiem.
+        if (isset($out['app_errors'])) {
+            $a = (array) $out['app_errors'];
+            $n = (int) ($a['events'] ?? 0);
+            $top = is_array($a['top'] ?? null) ? $a['top'] : null;
+            match (true) {
+                isset($a['error']) => $set('app', 'warn', '-', 'Dziennik błędów niedostępny: ' . truncate((string) $a['error'], 120)),
+                $n === 0 => $set('app', 'ok', 'bez błędów', 'W ostatniej dobie panel nie zapisał żadnego błędu.'),
+                default => $set('app', $n >= self::APP_ERRORS_BAD ? 'bad' : 'warn', $cnt($n, 'błąd', 'błędy', 'błędów'),
+                    'W ostatniej dobie: ' . $cnt((int) ($a['kinds'] ?? 0), 'rodzaj', 'rodzaje', 'rodzajów') . '.'
+                    . ($top ? ' Najczęstszy: ' . truncate((string) $top['message'], 140) . ($top['place'] ? ' (' . $top['place'] . ')' : '') . ', ' . $cnt((int) $top['hits'], 'raz', 'razy', 'razy') . '.' : '')
+                    . ' Lista w części „Błędy aplikacji” niżej.'),
+            };
+        }
         return $c;
     }
 

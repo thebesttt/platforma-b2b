@@ -163,6 +163,19 @@ final class CronController
         } catch (\Throwable $e) {
             $out['digest'] = ['error' => $e->getMessage()];
         }
+        // Zadania zakończone wyjątkiem trafiają do dziennika błędów (Administracja), a podsumowanie doby do stanu źródeł.
+        foreach ($out as $task => $res) {
+            // Rejestr UOKiK bywa niedostępny z serwerów poza Polską: to znane ograniczenie, nie błąd aplikacji.
+            if ($task !== 'uokik' && is_array($res) && isset($res['error']) && is_string($res['error'])) {
+                error_log('[cron] ' . $task . ': ' . $res['error']);
+                \App\Core\ErrorLog::note('cron', $res['error'], 'zadanie dzienne: ' . $task, PHP_SAPI === 'cli' ? 'CLI' : 'POST', '/cron/run');
+            }
+        }
+        try {
+            $out['app_errors'] = \App\Core\ErrorLog::summary(24);
+        } catch (\Throwable $e) {
+            $out['app_errors'] = ['error' => $e->getMessage()];
+        }
         // Stan źródeł danych: liczby z tego przebiegu, e-mail do administratorów, gdy źródło przestanie działać.
         try {
             $out['health'] = \App\Modules\Notify\SourceHealth::record($out);
@@ -172,6 +185,7 @@ final class CronController
         $db = Db::get();
         $db->run('DELETE FROM sessions WHERE expires_at < ?', [time()]);
         $db->run('DELETE FROM kv WHERE expires_at IS NOT NULL AND expires_at < ?', [time()]);
+        \App\Core\ErrorLog::prune();
         // Ogłoszenia 120 dni po terminie usuwamy, żeby baza nie rosła bez końca. Zostają te, z którymi ktoś pracował:
         // z ofertą, wgranymi dokumentami, analizą albo zapisane przez użytkownika.
         $db->run(

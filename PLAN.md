@@ -10,7 +10,7 @@ Na perfectdata.pl nic nie zostało zainstalowane. Kod trafi na stronę dopiero p
 
 ## Co jest gotowe
 
-- **Silnik:** aplikacja PHP z bazą PostgreSQL w repozytorium `platforma-b2b`, 224 testy na SQLite i PostgreSQL. Gotowa do uruchomienia w Render.
+- **Silnik:** aplikacja PHP z bazą PostgreSQL w repozytorium `platforma-b2b`, 228 testów na SQLite i PostgreSQL. Gotowa do uruchomienia w Render.
 - **Panel w wyglądzie PerfectData** (zmienna `APP_THEME=perfectdata` albo ustawienie firmy) z wyborem modułów w menu i pulpitem, który pokazuje tylko włączone moduły.
 - **Zapytania ze strony:** widżet do wklejenia jedną linią kodu, kwalifikator z jawną tabelą punktów, lista i karta zapytań, czat AI z bazy wiedzy, lejek i test dwóch wersji.
 - **Audyt AI:** 24 wskaźniki i 100 punktów z jednego pliku wytycznych, raport z linijką punktów i listą „Najpierw to”, „Przed i po”, strona wytycznych, raport dla klienta pod linkiem, audyt wielu stron z mapy witryny. Sprawdzony na prawdziwej stronie perfectdata.pl.
@@ -22,6 +22,7 @@ Na perfectdata.pl nic nie zostało zainstalowane. Kod trafi na stronę dopiero p
 - **Audyt techniczny:** działa od początku. Od 28.11.2026 część RODO rozróżnia skrypty śledzące czekające na zgodę i ładowane przed nią oraz pliki cookie śledzące zapisywane przez serwer.
 - **Monitory i powiadomienia:** reguły opisane jednym zdaniem sprawdzane codziennie, alarm pomiaru Google Analytics i raport miesięczny dla klienta agencji. Powiadomienia na pulpicie, w zakładce Monitory i w porannym przeglądzie.
 - **Przed uruchomieniem (1.12.2026):** stan źródeł danych z e-mailem do administratora, gdy źródło przestanie działać, codzienny test kontraktu z API i lista „Pierwsze kroki” na pulpicie nowej firmy (odhaczana z danych, tylko z włączonych modułów). Plan uruchomienia krok po kroku jest w dokumencie „Uruchomienie panelu PerfectData na żywo”. Decyzje z 1.12.2026: na start adres od Render i bez wysyłki e-maili, płatne plany Render (usługa Starter i baza, razem ok. 13 USD miesięcznie), kroki 1-5 i 8 (Google i widżet później). Około 8.12.2026 przejście na `panel.perfectdata.pl` i pocztę przez Resend z subdomeną `send.perfectdata.pl` (DNS perfectdata.pl jest w Cloudflare). Termin startu do ustalenia.
+- **Odporność na błędy (8.12.2026):** dziennik błędów aplikacji w Administracji i w stanie źródeł danych (z maskowaniem adresów e-mail, numerów i tokenów), ponowienie zapytania do AI przy przeciążeniu, limit czasu w widżecie, blokada podwójnego wysłania każdego formularza, jawna kompresja odpowiedzi, blokada dwóch równoczesnych importów i test obciążenia w CI (zalogowani użytkownicy i widżet naraz). Przegląd listy z 20 punktów (limity, błędy, wydajność, kopie) jest w części „Co zostało sprawdzone”.
 - **Platforma dla wielu firm:** pakiety Podstawowy i Rozszerzony z miesięcznym przydziałem AI, ekran administratora (firmy, zaproszenia, blokada, limity), logowanie dwuetapowe, eksport i usunięcie danych firmy, własne połączenia każdej firmy w Widoczności.
 - **Nabory dotacji:** wyszukiwarka naborów (AI szuka w internecie i podaje źródła) oraz przycisk, który pisze cały wniosek.
 - **Widoczność:** zakładka w module Audyt. Użytkownik wpisuje adres witryny i wgrywa paczkę z przycisku „Eksportuj” w Search Console albo dodaje jeden adres e-mail jako użytkownika i klika „Połącz”. Panel pokazuje, co poprawić najpierw w Google, gdzie stronę widać w odpowiedziach AI i co publikuje konkurencja.
@@ -418,7 +419,7 @@ Przetargi, oferty, kontrahenci, kontakty i wiadomości działają w silniku od r
 1. **E-maile:** zbudowane (poranny przegląd z przetargami, zapytaniami i alertami, reset hasła, zaproszenia).
 2. **Konto i zespół:** zaproszenia e-mailem, logowanie dwuetapowe, eksport danych firmy i usunięcie konta firmy są. Do zrobienia: potwierdzenie adresu e-mail przy rejestracji otwartej dla wszystkich (przy zaproszeniach adres jest potwierdzony linkiem).
 3. **AI:** każdy pakiet ma miesięczny przydział użyć AI i osobny przydział odpowiedzi czatu. Zużycie tokenów jest zapisywane w dzienniku i na ekranie administratora.
-4. **Kopie i awarie:** płatna baza w Render ma odtwarzanie do wybranej chwili (3 dni wstecz w planie Hobby, 7 w Pro). Do zrobienia przy starcie: jedna próba odtworzenia. Stan źródeł danych z e-mailem do administratora działa od 1.12.2026 (Administracja → Stan źródeł danych), test kontraktu z API idzie codziennie.
+4. **Kopie i awarie:** płatna baza w Render ma odtwarzanie do wybranej chwili (3 dni wstecz w planie Hobby, 7 w Pro). Do zrobienia przy starcie: jedna próba odtworzenia. Stan źródeł danych z e-mailem do administratora działa od 1.12.2026 (Administracja → Stan źródeł danych), test kontraktu z API idzie codziennie. Od 8.12.2026 do stanu źródeł należą też błędy aplikacji z ostatniej doby (od 10 to „nie działa” z e-mailem), a ich lista z ostatnich 30 dni jest w Administracji. Render sam wysyła e-mail, gdy usługa przestaje odpowiadać na `/zdrowie`: przy starcie trzeba sprawdzić, czy to powiadomienie jest włączone.
 5. **Firmy spoza wykazu VAT:** firmy dodane z wyszukiwania w CEIDG mają już nazwę, adres i formę prawną z CEIDG, także gdy nie ma ich w wykazie VAT. Do zrobienia: sprawdzenie pojedynczej firmy w CEIDG po NIP-ie z karty kontrahenta.
 
 Do sprawdzenia po wdrożeniu: czy rejestr decyzji UOKiK przyjmuje połączenia z serwera we Frankfurcie. Jeśli nie, decyzje wgrywa się ręcznie w Ustawienia → Decyzje UOKiK (minuta raz w tygodniu).
@@ -525,6 +526,24 @@ Potrzebne przed etapem 4:
   - opinii o kampaniach e-mail: wysyłka przez panel do odbiorców ze zgodą (platforma jako pośrednik), stopka i wypisanie oraz wykorzystanie listy projektów UE i planów zamówień do kontaktu.
 
 ## Co zostało sprawdzone
+
+### Odporność na błędy: przegląd listy z 20 punktów (8.12.2026)
+
+Przegląd kodu, bazy i CI według listy: limity zapytań i wydatków, obsługa błędów, stany ładowania i puste, duplikaty, zapytania do bazy i indeksy, stronicowanie, kompresja, limity plików, pamięć podręczna, monitoring, dziennik błędów, obciążenie, kopie.
+
+- **Było już wcześniej:** limity prób (logowanie, kod 2FA, rejestracja, reset hasła, widżet, strona zgody, wypisanie, audyty, wyszukiwanie firm, odświeżanie Google, eksport), przydziały AI w pakietach, limity wykazu VAT i CEIDG, strona błędu i osobne komunikaty dla wygasłego formularza i za dużych plików, puste stany na 25 listach, limity czasu każdego zapytania z serwera, unikalne klucze przeciw duplikatom importu, indeksy w 64 tabelach, stronicowanie dużych list, limity plików (z ochroną przed spreparowanym archiwum), dane z rejestrów na 24 godziny, pliki CSS i JS z wersją w adresie.
+- **Nie dotyczy:** podwójne subskrypcje i płatności, bo panel ich nie obsługuje. Odpowiednik dla kampanii (ten sam odbiorca raz) był już zrobiony.
+- **Dodane:**
+  - blokada podwójnego wysłania każdego formularza na 8 sekund (wcześniej tylko 43 przyciski przy dłuższych operacjach). Przy serwerze odpowiadającym po 2 sekundach drugie kliknięcie po 0,8 s zapisywało dwa razy ten sam kontakt, po zmianie raz. Powrót przyciskiem „Wstecz” zdejmuje blokadę,
+  - ponowienie zapytania do AI po przeciążeniu (529), limicie zapytań (429), chwilowym błędzie serwera i zerwanym połączeniu: w panelu dwa razy, w czacie na stronie raz i z krótszym limitem czasu. Bez ponowienia po przekroczeniu czasu i po złym kluczu. Użycie z pakietu liczy się tylko po udanej odpowiedzi,
+  - limit czasu w widżecie (20 s, czat 90 s) z komunikatem i ponowieniem. Ponowne wysłanie tego samego zapytania daje 409 i podziękowanie, a dwa równoczesne wysłania zapisują jedno zgłoszenie,
+  - dziennik błędów aplikacji: strony, widżet, zadania dzienne i błędy krytyczne. Ten sam błąd w tej samej godzinie to jeden wiersz z licznikiem, adresy e-mail, długie liczby i tokeny są zamaskowane, wpisy znikają po 30 dniach,
+  - jawna kompresja gzip w obrazie Docker i sprawdzenie nagłówka w CI,
+  - zadanie dzienne nie uruchomi się dwa razy naraz (`concurrency` w GitHub Actions),
+  - test obciążenia w CI na kontenerze z 512 MB i 0,1 CPU: 5 zalogowanych osób otwiera po 8 ekranów, a 20 odwiedzających w tym samym czasie wysyła zapytanie z widżetu. Lokalnie: 80 zapytań w 2,7 s, wszystkie przeszły, 20 zgłoszeń zapisanych, dziennik błędów pusty.
+- **228 testów** na SQLite i PostgreSQL 16 (cztery nowe).
+- **W przeglądarce:** widżet z zawieszonym startem pokazuje komunikat po 21 s i rusza po „Spróbuj ponownie”, odpowiedź 409 na wysłanie pokazuje podziękowanie, dziennik błędów w Administracji w szerokościach 1280, 390 i 320 bez poziomego przewijania.
+- **Zostaje po stronie właściciela:** limit wydatków w konsoli Anthropic, powiadomienia Render o awarii usługi, próba odtworzenia kopii (krok 8). Przy podłączaniu Resend: darmowy plan ma 100 e-maili dziennie i 3000 miesięcznie, więc dzienny limit kampanii w pakietach (startowo 100 i 1000) trzeba obniżyć albo wybrać płatny plan.
 
 ### Przed uruchomieniem: stan źródeł i pierwsze kroki (1.12.2026)
 

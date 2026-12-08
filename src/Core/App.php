@@ -19,6 +19,13 @@ final class App
     public static function run(): void
     {
         $request = Request::fromGlobals();
+        // Błąd krytyczny (brak pamięci, przekroczony czas) omija try/catch: zapisujemy go po zakończeniu skryptu.
+        register_shutdown_function(static function () use ($request): void {
+            $err = error_get_last();
+            if ($err && in_array($err['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true)) {
+                ErrorLog::fatal($err, $request);
+            }
+        });
         self::handle($request)->send();
     }
 
@@ -73,6 +80,7 @@ final class App
             return $result instanceof Response ? $result : Response::html((string) $result);
         } catch (\Throwable $e) {
             error_log('[app] ' . get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
+            ErrorLog::record($e, $request);
             $msg = Config::isDev() ? $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')' : 'Coś poszło nie tak. Spróbuj ponownie za chwilę.';
             try {
                 return Response::html(View::render('errors/message', ['title' => 'Błąd', 'message' => $msg], 'public'), 500);

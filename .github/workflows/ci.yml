@@ -51,6 +51,13 @@ jobs:
           for i in $(seq 1 60); do curl -fs http://localhost:10000/zdrowie > /dev/null && break; sleep 2; done
       - name: Test dymny
         run: sh tests/smoke.sh http://localhost:10000 ci-kod ci-token
+      - name: Kompresja odpowiedzi (gzip)
+        run: |
+          for p in /logowanie /assets/app.css /assets/app.js /zdrowie; do
+            enc=$(curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip' "http://localhost:10000$p" | tr -d '\r' | awk -F': ' 'tolower($1)=="content-encoding"{print $2}')
+            echo "$p: ${enc:-bez kompresji}"
+            [ "$enc" = "gzip" ] || [ "$p" = "/zdrowie" ]
+          done
       - name: Kontener bez DATABASE_URL nie startuje
         run: |
           if docker run --rm platforma-b2b true 2> err.txt; then echo "kontener wystartował bez bazy"; exit 1; fi
@@ -78,6 +85,14 @@ jobs:
           test "$n" -le 13
           docker stats --no-stream --format 'pamięć: {{.MemUsage}}' maly
           test "$(docker inspect -f '{{.State.OOMKilled}} {{.State.Running}}' maly)" = "false true"
+      - name: Wielu użytkowników naraz (512 MB RAM, 0,1 CPU)
+        run: |
+          # 5 zalogowanych osób otwiera po 8 ekranów, a 20 odwiedzających w tym samym czasie wysyła zapytanie z widżetu.
+          python3 tests/load_test.py http://localhost:10001 ci-kod 5 20
+          docker stats --no-stream --format 'pamięć: {{.MemUsage}}' maly
+          test "$(docker inspect -f '{{.State.OOMKilled}} {{.State.Running}}' maly)" = "false true"
+          # Żaden z tych zapytań nie może trafić do dziennika błędów.
+          test "$(docker exec db psql -U postgres -d platforma -tAc 'SELECT COUNT(*) FROM app_errors')" = "0"
       - name: Logi kontenera
         if: always()
         run: docker logs app 2>&1 | tail -60

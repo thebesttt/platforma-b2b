@@ -2,16 +2,31 @@
 (function () {
   'use strict';
 
+  // Jedno wysłanie formularza naraz: drugie kliknięcie albo Enter w ciągu SENT_MS nie wyśle go ponownie.
+  // Po pobraniu pliku strona się nie przeładowuje, dlatego blokada mija sama. Wyjątek: <form data-repeat>.
+  var SENT_MS = 8000;
+
   // Potwierdzenie przed operacjami nieodwracalnymi: <form data-confirm="…"> albo przycisk z data-confirm.
   document.addEventListener('submit', function (e) {
     var form = e.target;
+    if (e.defaultPrevented) return;
     var sub = e.submitter || null;
     var msg = (sub && sub.getAttribute('data-confirm')) || form.getAttribute('data-confirm');
     if (msg && !window.confirm(msg)) {
       e.preventDefault();
       return;
     }
-    // Blokada podwójnego wysłania i informacja o dłuższej operacji (AI, rejestry). Dotyczy tylko klikniętego przycisku.
+    if ((form.getAttribute('method') || 'get').toLowerCase() === 'post' && !form.hasAttribute('data-repeat')) {
+      var last = +(form.getAttribute('data-sent-at') || 0);
+      if (last && Date.now() - last < SENT_MS) {
+        e.preventDefault();
+        return;
+      }
+      form.setAttribute('data-sent-at', String(Date.now()));
+      form.setAttribute('aria-busy', 'true');
+      window.setTimeout(function () { form.removeAttribute('aria-busy'); }, SENT_MS);
+    }
+    // Informacja o dłuższej operacji (AI, rejestry) na klikniętym przycisku.
     var btn = sub && sub.hasAttribute('data-busy') ? sub : null;
     if (!btn && !sub) {
       var all = form.querySelectorAll('button[type=submit]');
@@ -24,11 +39,28 @@
         keep.type = 'hidden';
         keep.name = btn.name;
         keep.value = btn.value;
+        keep.setAttribute('data-keep', '');
         form.appendChild(keep);
       }
+      btn.setAttribute('data-label', btn.textContent);
       btn.disabled = true;
       btn.textContent = btn.getAttribute('data-busy');
     }
+  });
+
+  // Powrót przyciskiem „Wstecz” pokazuje stronę z pamięci przeglądarki: zdejmujemy blokady, żeby formularz znów działał.
+  window.addEventListener('pageshow', function (e) {
+    if (!e.persisted) return;
+    document.querySelectorAll('form[data-sent-at]').forEach(function (f) {
+      f.removeAttribute('data-sent-at');
+      f.removeAttribute('aria-busy');
+    });
+    document.querySelectorAll('input[data-keep]').forEach(function (i) { i.parentNode.removeChild(i); });
+    document.querySelectorAll('button[data-label]').forEach(function (b) {
+      b.disabled = false;
+      b.textContent = b.getAttribute('data-label');
+      b.removeAttribute('data-label');
+    });
   });
 
   // Dłuższa praca podzielona na kroki (AI pisze dokument sekcja po sekcji): formularz wysyła się sam po załadowaniu strony.

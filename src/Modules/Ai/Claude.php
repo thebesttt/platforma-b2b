@@ -68,19 +68,17 @@ final class Claude
                 ['type' => 'text', 'text' => $user],
             ];
         }
-        $r = Http::postJson(self::URL, [
+        // Czat na stronie klienta: krótszy limit i jedno ponowienie, żeby odwiedzający nie czekał dłużej niż widżet.
+        [$timeout, $retries] = $kind === 'chat' ? [40, 1] : [180, 2];
+        $r = self::post([
             'model' => $model,
             'max_tokens' => $maxTokens,
             'system' => $system,
             'messages' => [['role' => 'user', 'content' => $content]],
-        ], [
-            'x-api-key' => (string) Config::get('ANTHROPIC_API_KEY'),
-            'anthropic-version' => '2023-06-01',
-        ], 180);
+        ], $timeout, $retries);
         $j = json_decode($r['body'], true);
         if ($r['status'] !== 200 || !is_array($j)) {
-            $msg = is_array($j) ? (string) ($j['error']['message'] ?? '') : ($r['error'] ?? '');
-            return ['ok' => false, 'error' => 'Model AI nie odpowiedział poprawnie' . ($msg ? ': ' . $msg : '.')];
+            return ['ok' => false, 'error' => self::failure($r, $j)];
         }
         $text = '';
         foreach ((array) ($j['content'] ?? []) as $block) {
@@ -146,7 +144,7 @@ final class Claude
         $stop = '';
         // Długie wyszukiwanie API może wstrzymać (pause_turn): odsyłamy wtedy odpowiedź bez zmian i model kończy turę.
         for ($round = 0; $round < 4; $round++) {
-            $r = Http::postJson(self::URL, [
+            $r = self::post([
                 'model' => $model,
                 'max_tokens' => $maxTokens,
                 'system' => $system,
@@ -155,17 +153,14 @@ final class Claude
                     'type' => self::SEARCH_TOOL, 'name' => 'web_search', 'max_uses' => max(1, min(10, $maxSearches)),
                     'user_location' => ['type' => 'approximate', 'country' => 'PL', 'timezone' => 'Europe/Warsaw'],
                 ]],
-            ], [
-                'x-api-key' => (string) Config::get('ANTHROPIC_API_KEY'),
-                'anthropic-version' => '2023-06-01',
-            ], 240);
+            ], 240, 1);
             $j = json_decode($r['body'], true);
             if ($r['status'] !== 200 || !is_array($j)) {
-                $msg = is_array($j) ? (string) ($j['error']['message'] ?? '') : ($r['error'] ?? '');
+                $msg = is_array($j) ? (string) ($j['error']['message'] ?? '') : '';
                 if (stripos($msg, 'web search') !== false && stripos($msg, 'not enabled') !== false) {
                     return ['ok' => false, 'error' => 'Wyszukiwarka internetowa jest wyłączona na koncie dostawcy AI. Włącza ją administrator panelu w ustawieniach konta Anthropic.'];
                 }
-                return ['ok' => false, 'error' => 'Model AI nie odpowiedział poprawnie' . ($msg ? ': ' . $msg : '.')];
+                return ['ok' => false, 'error' => self::failure($r, $j)];
             }
             foreach ((array) ($j['content'] ?? []) as $block) {
                 $type = (string) ($block['type'] ?? '');
@@ -210,6 +205,71 @@ final class Claude
         }
         $clean = static fn (string $t): string => str_replace(["\u{2013}", "\u{2014}"], '-', $t);
         return ['ok' => true, 'text' => $clean($text), 'sources' => $sources, 'quotes' => array_map($clean, $quotes), 'searches' => $searches, 'usage' => $usage];
+    }
+
+    /** Kody, po których warto spróbować jeszcze raz: limit zapytań, przeciążenie (529) i chwilowe błędy serwera. */
+    private const RETRY_STATUS = [429, 500, 502, 503, 504, 529];
+
+    /** Najdłuższe czekanie przed ponowieniem, nawet gdy API prosi o dłuższe (nagłówek retry-after). */
+    private const RETRY_MAX_WAIT = 10;
+
+    /** Ile razy ponowiono zapytanie w bieżącym procesie (do testów i dziennika). */
+    public static int $retried = 0;
+
+    /**
+     * Zapytanie do Messages API z ponowieniem przy przeciążeniu i chwilowym błędzie.
+     *
+     * Nie ponawiamy po przekroczeniu limitu czasu: model mógł już przygotować odpowiedź, a drugie czekanie podwoiłoby czas.
+     * Użycie z pakietu liczymy dopiero po udanej odpowiedzi, więc ponowienie nie zużywa przydziału.
+     *
+     * @return array{status: int, headers: array, body: string, error?: string}
+     */
+    private static function post(array $payload, int $timeout, int $retries): array
+    {
+        $headers = ['x-api-key' => (string) Config::get('ANTHROPIC_API_KEY'), 'anthropic-version' => '2023-06-01'];
+        for ($attempt = 0; ; $attempt++) {
+            $r = Http::postJson(self::URL, $payload, $headers, $timeout);
+            $retryable = in_array($r['status'], self::RETRY_STATUS, true) || ($r['status'] === 0 && !self::timedOut($r));
+            if (!$retryable || $attempt >= $retries) {
+                return $r;
+            }
+            $wait = self::retryWait($r, $attempt);
+            self::$retried++;
+            error_log('[ai] odpowiedź ' . $r['status'] . ($r['status'] === 0 ? ' (' . ($r['error'] ?? '') . ')' : '') . ', ponowienie ' . ($attempt + 1) . ' za ' . $wait . ' s');
+            // W testach odpowiedzi są zapisane, więc nie czekamy naprawdę.
+            if ((string) Config::get('HTTP_FIXTURES') === '' && $wait > 0) {
+                sleep($wait);
+            }
+        }
+    }
+
+    /** Sekundy przed ponowieniem: z nagłówka retry-after (najwyżej RETRY_MAX_WAIT), inaczej 2 s, potem 5 s. */
+    public static function retryWait(array $r, int $attempt): int
+    {
+        $h = $r['headers']['retry-after'] ?? null;
+        $h = is_array($h) ? ($h[0] ?? null) : $h;
+        if (is_string($h) && ctype_digit(trim($h))) {
+            return max(1, min(self::RETRY_MAX_WAIT, (int) trim($h)));
+        }
+        return $attempt === 0 ? 2 : 5;
+    }
+
+    private static function timedOut(array $r): bool
+    {
+        return stripos((string) ($r['error'] ?? ''), 'timed out') !== false || stripos((string) ($r['error'] ?? ''), 'timeout') !== false;
+    }
+
+    /** Komunikat dla użytkownika po nieudanym zapytaniu (już po ponowieniach). */
+    private static function failure(array $r, mixed $j): string
+    {
+        if (in_array($r['status'], [429, 529], true)) {
+            return 'Model AI jest teraz przeciążony. Spróbuj ponownie za kilka minut.';
+        }
+        if ($r['status'] === 0 && self::timedOut($r)) {
+            return 'Model AI nie odpowiedział w wyznaczonym czasie. Spróbuj ponownie.';
+        }
+        $msg = is_array($j) ? (string) ($j['error']['message'] ?? '') : (string) ($r['error'] ?? '');
+        return 'Model AI nie odpowiedział poprawnie' . ($msg !== '' ? ': ' . $msg : '.');
     }
 
     /** Wyciąga obiekt JSON z odpowiedzi modelu (także gdy jest w bloku ```json). */

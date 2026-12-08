@@ -8,6 +8,11 @@ on:
     - cron: '20 5 * * *'
   workflow_dispatch:
 
+# Ręczne uruchomienie w trakcie zaplanowanego czeka na jego koniec: dwa importy naraz dublowałyby powiadomienia i przegląd.
+concurrency:
+  group: daily-import
+  cancel-in-progress: false
+
 jobs:
   daily:
     runs-on: ubuntu-latest

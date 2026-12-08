@@ -131,6 +131,7 @@ final class WidgetController
             $res = $fn($w, $r->json(), $preview);
         } catch (\Throwable $e) {
             error_log('[widget] ' . $action . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());
+            \App\Core\ErrorLog::record($e, $r);
             return self::out(['ok' => false, 'error' => 'Coś poszło nie tak. Spróbuj ponownie za chwilę.'], 500, $origin);
         }
         $status = !empty($res['ok']) ? 200 : (int) ($res['code'] ?? 422);

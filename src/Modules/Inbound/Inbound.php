@@ -394,6 +394,11 @@ final class Inbound
         $consentText = $consent ? 'Chcę dostawać oferty e-mailem. Zgodę można wycofać w każdej chwili.' : null;
 
         $leadId = $db->transaction(static function (Db $db) use ($widget, $conv, $org, $rules, $result, $name, $email, $phone, $nip, $site, $siteHost, $message, $consent, $consentText, $need): int {
+            // Najpierw zajmujemy rozmowę: przy dwóch równoczesnych wysłaniach (podwójne kliknięcie, ponowienie po limicie
+            // czasu w widżecie) status zmieni tylko jedno zapytanie, a drugie dostanie 409 zamiast drugiego zgłoszenia.
+            if ($db->update('inbound_conversations', ['status' => 'lead', 'updated_at' => now_utc()], "id = ? AND status <> 'lead'", [(int) $conv['id']]) === 0) {
+                return 0;
+            }
             $contactId = self::upsertContact($db, $org, [
                 'name' => $name, 'email' => $email, 'phone' => $phone, 'nip' => $nip, 'site' => $siteHost !== '' ? 'https://' . $siteHost : '',
                 'detail' => 'zapytanie ze strony' . ($need ? ': ' . $need : ''), 'url' => (string) $conv['page_url'], 'consent' => $consent, 'consent_text' => $consentText,
@@ -405,9 +410,11 @@ final class Inbound
                 'message' => $message ?: null, 'marketing_consent' => $consent ? 1 : 0, 'consent_text' => $consentText,
                 'summary' => self::summary($result['rows'], $message), 'status' => 'new', 'page_url' => (string) $conv['page_url'], 'created_at' => now_utc(),
             ]);
-            $db->update('inbound_conversations', ['status' => 'lead', 'updated_at' => now_utc()], 'id = ?', [(int) $conv['id']]);
             return $id;
         });
+        if ($leadId === 0) {
+            return ['ok' => false, 'error' => 'To zapytanie zostało już wysłane.', 'code' => 409];
+        }
         self::bump($widget, $conv, 'leads');
         if ($result['level'] === 'hot') {
             self::bump($widget, $conv, 'hot');
