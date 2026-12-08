@@ -540,7 +540,7 @@ Przegląd kodu, bazy i CI według listy: limity zapytań i wydatków, obsługa b
   - dziennik błędów aplikacji: strony, widżet, zadania dzienne i błędy krytyczne. Ten sam błąd w tej samej godzinie to jeden wiersz z licznikiem, adresy e-mail, długie liczby i tokeny są zamaskowane, wpisy znikają po 30 dniach,
   - jawna kompresja gzip w obrazie Docker i sprawdzenie nagłówka w CI,
   - zadanie dzienne nie uruchomi się dwa razy naraz (`concurrency` w GitHub Actions),
-  - test obciążenia w CI na kontenerze z 512 MB i 0,1 CPU: 5 zalogowanych osób otwiera po 8 ekranów, a 20 odwiedzających w tym samym czasie wysyła zapytanie z widżetu. Lokalnie: 80 zapytań w 2,7 s, wszystkie przeszły, 20 zgłoszeń zapisanych, dziennik błędów pusty.
+  - test obciążenia w CI na kontenerze z 512 MB i 0,1 CPU: 5 zalogowanych osób otwiera po 8 ekranów, a 20 odwiedzających w tym samym czasie wysyła zapytanie z widżetu. W GitHub Actions: 80 zapytań w 5,2 s, mediana 0,71 s, najdłużej 1,65 s, 37 MB pamięci, wszystkie przeszły, dziennik błędów pusty. Kompresja gzip potwierdzona na stronie, stylach i skrypcie.
 - **228 testów** na SQLite i PostgreSQL 16 (cztery nowe).
 - **W przeglądarce:** widżet z zawieszonym startem pokazuje komunikat po 21 s i rusza po „Spróbuj ponownie”, odpowiedź 409 na wysłanie pokazuje podziękowanie, dziennik błędów w Administracji w szerokościach 1280, 390 i 320 bez poziomego przewijania.
 - **Zostaje po stronie właściciela:** limit wydatków w konsoli Anthropic, powiadomienia Render o awarii usługi, próba odtworzenia kopii (krok 8). Przy podłączaniu Resend: darmowy plan ma 100 e-maili dziennie i 3000 miesięcznie, więc dzienny limit kampanii w pakietach (startowo 100 i 1000) trzeba obniżyć albo wybrać płatny plan.
