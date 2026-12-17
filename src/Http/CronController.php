@@ -94,9 +94,33 @@ final class CronController
     public static function daily(string $part = 'all'): array
     {
         $part = in_array($part, [self::DATA, self::APP], true) ? $part : 'all';
-        if (!Kv::lock('cron:daily', 3 * 3600)) {
-            return ['skipped' => 'Poprzedni przebieg zadań dziennych jeszcze trwa.'];
+        // Osobne blokady części: nieudany import (np. przerwany brakiem pamięci) nie zatrzyma porannego przeglądu.
+        $owner = bin2hex(random_bytes(8));
+        $locks = match ($part) {
+            self::DATA => ['cron:daily:data'],
+            self::APP => ['cron:daily:app'],
+            default => ['cron:daily:data', 'cron:daily:app'],
+        };
+        $held = [];
+        foreach ($locks as $lock) {
+            if (!Kv::lock($lock, 3 * 3600, $owner)) {
+                foreach ($held as $h) {
+                    Kv::unlock($h, $owner);
+                }
+                return ['skipped' => 'Poprzedni przebieg zadań dziennych jeszcze trwa.'];
+            }
+            $held[] = $lock;
         }
+        // Po błędzie krytycznym PHP blok finally się nie wykonuje, a funkcja zamykająca tak: blokada nie zostaje na 3 godziny.
+        register_shutdown_function(static function () use ($held, $owner): void {
+            foreach ($held as $h) {
+                try {
+                    Kv::unlock($h, $owner);
+                } catch (\Throwable) {
+                    // baza niedostępna: blokada wygaśnie sama
+                }
+            }
+        });
         try {
             $out = $part === self::APP ? [] : self::dataTasks();
             if ($part === self::DATA) {
@@ -116,7 +140,9 @@ final class CronController
             }
             return $out;
         } finally {
-            Kv::unlock('cron:daily');
+            foreach ($held as $h) {
+                Kv::unlock($h, $owner);
+            }
         }
     }
 

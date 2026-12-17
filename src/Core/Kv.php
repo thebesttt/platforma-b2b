@@ -61,16 +61,21 @@ final class Kv
      * Blokada na czas $ttl sekund: true, gdy udało się ją założyć (nikt inny jej nie trzyma).
      * Chroni przed dwoma równoległymi przebiegami tej samej pracy (np. zadania cykliczne uruchomione dwa razy).
      */
-    public static function lock(string $key, int $ttl): bool
+    public static function lock(string $key, int $ttl, string $owner = '1'): bool
     {
         $db = Db::get();
         $db->run('DELETE FROM kv WHERE k = ? AND expires_at IS NOT NULL AND expires_at < ?', [$key, time()]);
-        return $db->run('INSERT INTO kv (k, v, expires_at) VALUES (?, ?, ?) ON CONFLICT (k) DO NOTHING', [$key, '1', time() + max(1, $ttl)])->rowCount() === 1;
+        return $db->run('INSERT INTO kv (k, v, expires_at) VALUES (?, ?, ?) ON CONFLICT (k) DO NOTHING', [$key, $owner, time() + max(1, $ttl)])->rowCount() === 1;
     }
 
-    public static function unlock(string $key): void
+    /** Zwalnia blokadę. Z $owner tylko własną: blokady, którą w międzyczasie założył ktoś inny, nie ruszamy. */
+    public static function unlock(string $key, ?string $owner = null): void
     {
-        self::forget($key);
+        if ($owner === null) {
+            self::forget($key);
+            return;
+        }
+        Db::get()->run('DELETE FROM kv WHERE k = ? AND v = ?', [$key, $owner]);
     }
 
     public static function remember(string $key, int $ttl, callable $fn): mixed

@@ -518,9 +518,14 @@ return [
         $app = CronController::daily(CronController::APP);
         ok(isset($app['digest'], $app['health'], $app['inbound']), 'część „aplikacja”');
         ok(isset($app['health']['checks']['bzp']), 'stan źródeł z liczbami z importu');
-        ok(Kv::lock('cron:daily', 60), 'blokada zwolniona po przebiegu');
+        ok(Kv::lock('cron:daily:app', 60, 'test'), 'blokada zwolniona po przebiegu');
+        eq(['skipped' => 'Poprzedni przebieg zadań dziennych jeszcze trwa.'], CronController::daily(CronController::APP));
         eq(['skipped' => 'Poprzedni przebieg zadań dziennych jeszcze trwa.'], CronController::daily());
-        Kv::unlock('cron:daily');
+        ok(Kv::lock('cron:daily:data', 60, 'test'), 'pełny przebieg oddał blokadę części „dane”, gdy nie dostał drugiej');
+        Kv::unlock('cron:daily:data', 'inny');
+        ok(!Kv::lock('cron:daily:data', 60, 'test'), 'cudzej blokady nie zwalniamy');
+        Kv::unlock('cron:daily:data', 'test');
+        Kv::unlock('cron:daily:app', 'test');
         $yml = (string) file_get_contents(APP_ROOT . '/.github/workflows/daily.yml');
         contains('php bin/console daily data', $yml);
         contains('task=$TASK', $yml);
