@@ -90,7 +90,7 @@ final class Sync
     {
         $out = ['sites' => 0, 'google' => 0, 'cloudflare' => 0, 'maps' => 0, 'errors' => 0];
         $on = [];
-        foreach (Db::get()->all('SELECT * FROM seo_sites ORDER BY id LIMIT ' . self::DAILY_SITES) as $site) {
+        foreach (Db::get()->all('SELECT * FROM seo_sites WHERE ' . \App\Core\Plans::activeOrgs() . ' ORDER BY id LIMIT ' . self::DAILY_SITES) as $site) {
             $out['sites']++;
             $org = (int) $site['org_id'];
             // Każda firma ma własne połączenia, więc sprawdzamy je raz na firmę.

@@ -167,6 +167,8 @@ class PrestaCheck_Scanner {
 				$p[ $k ]['url'] = 'sitemap_ps' === $k ? $base . '/1_index_sitemap.xml' : $base . '/sitemap.xml';
 			}
 		}
+		// Mapy z robots.txt i z indeksu map pobieramy tylko z tej samej witryny (także z www i subdomen).
+		$listed = array_values( array_filter( $listed, function ( $u ) use ( $base ) { return $this->same_site( $u, $base ); } ) );
 		if ( $listed ) {
 			$u = $listed[0];
 			foreach ( array( 'sitemap_ps', 'sitemap_std' ) as $k ) {
@@ -191,7 +193,7 @@ class PrestaCheck_Scanner {
 				$xml = (string) $p[ $k ]['body'];
 				if ( preg_match( '/<sitemapindex\b/i', substr( $xml, 0, 4000 ) ) ) {
 					$child = PrestaCheck_SEO::pick_child_sitemap( $xml );
-					if ( $child ) {
+					if ( $child && $this->same_site( $child, $base ) ) {
 						$c   = $this->request( $child, array( 'max_body' => 2097152, 'timeout' => 7 ) );
 						$xml = 200 === $c['status'] ? (string) $c['body'] : '';
 					}
@@ -1255,7 +1257,8 @@ class PrestaCheck_Scanner {
 			return false;
 		}
 		$long = ip2long( $ip );
-		$deny = array( array( '100.64.0.0', 10 ), array( '192.0.0.0', 24 ), array( '198.18.0.0', 15 ), array( '0.0.0.0', 8 ), array( '127.0.0.0', 8 ), array( '169.254.0.0', 16 ) );
+		// Poza zakresami prywatnymi i zarezerwowanymi: CGNAT, sieci testowe, multicast i adresy rozgłoszeniowe.
+		$deny = array( array( '100.64.0.0', 10 ), array( '192.0.0.0', 24 ), array( '198.18.0.0', 15 ), array( '0.0.0.0', 8 ), array( '127.0.0.0', 8 ), array( '169.254.0.0', 16 ), array( '224.0.0.0', 4 ), array( '240.0.0.0', 4 ) );
 		foreach ( $deny as $d ) {
 			$mask = -1 << ( 32 - $d[1] );
 			if ( ( $long & $mask ) === ( ip2long( $d[0] ) & $mask ) ) {
@@ -1265,22 +1268,74 @@ class PrestaCheck_Scanner {
 		return true;
 	}
 
+	/**
+	 * Adres sprawdzony i zapisany od nowa z części: schemat małymi literami (tylko http i https), host małymi literami
+	 * (domena z ogonkami w punycode), bez loginu i hasła, przy blokadzie adresów wewnętrznych tylko porty 80 i 443.
+	 * Każde zapytanie przechodzi tędy, także przekierowania i adresy z robots.txt i map witryn.
+	 * @return array{url: string, scheme: string, host: string, port: int}
+	 */
+	public function safe_url( $url ) {
+		$url = trim( (string) $url );
+		$u   = strlen( $url ) <= 4096 ? parse_url( $url ) : false;
+		if ( ! is_array( $u ) || empty( $u['scheme'] ) || empty( $u['host'] ) ) {
+			throw new PrestaCheck_Exception( 'To nie wygląda na poprawny adres strony.' );
+		}
+		$scheme = strtolower( $u['scheme'] );
+		if ( ! in_array( $scheme, array( 'http', 'https' ), true ) || isset( $u['user'] ) || isset( $u['pass'] ) ) {
+			throw new PrestaCheck_Exception( 'To nie wygląda na poprawny adres strony.' );
+		}
+		$host = strtolower( rtrim( $u['host'], '.' ) );
+		if ( function_exists( 'idn_to_ascii' ) && preg_match( '/[^\x20-\x7e]/', $host ) ) {
+			$ascii = idn_to_ascii( $host, IDNA_DEFAULT, INTL_IDNA_VARIANT_UTS46 );
+			if ( $ascii ) {
+				$host = $ascii;
+			}
+		}
+		if ( '' === $host || ! preg_match( '/^[a-z0-9.\-]+$/', $host ) ) {
+			throw new PrestaCheck_Exception( 'To nie wygląda na poprawny adres strony.' );
+		}
+		$port = isset( $u['port'] ) ? (int) $u['port'] : ( 'https' === $scheme ? 443 : 80 );
+		if ( ! $this->opts['allow_private'] && ! in_array( $port, array( 80, 443 ), true ) ) {
+			throw new PrestaCheck_Exception( 'Sprawdzamy tylko strony na standardowych portach (80/443).' );
+		}
+		$path = isset( $u['path'] ) && '' !== $u['path'] ? $u['path'] : '/';
+		if ( '/' !== $path[0] ) {
+			$path = '/' . $path;
+		}
+		// Polskie litery i spacje w ścieżce i parametrach zapisujemy procentowo (UTF-8), tak jak wysyła je przeglądarka.
+		$enc   = static function ( $s ) {
+			return preg_replace_callback(
+				'/[^\x21-\x7e]/',
+				static function ( $m ) {
+					return rawurlencode( $m[0] );
+				},
+				$s
+			);
+		};
+		$clean = $scheme . '://' . $host . ( isset( $u['port'] ) ? ':' . $port : '' ) . $enc( $path ) . ( isset( $u['query'] ) ? '?' . $enc( $u['query'] ) : '' );
+		return array( 'url' => $clean, 'scheme' => $scheme, 'host' => $host, 'port' => $port );
+	}
+
 	private function make_handle( $url, array $o, &$buffer, &$hdrs ) {
-		$u    = parse_url( $url );
-		$host = strtolower( $u['host'] );
-		$port = isset( $u['port'] ) ? (int) $u['port'] : ( 'https' === $u['scheme'] ? 443 : 80 );
+		$safe = $this->safe_url( $url );
+		$host = $safe['host'];
+		$port = $safe['port'];
 		$ip   = $this->resolve_safe( $host );
 
 		$buffer = '';
 		$hdrs   = array();
 		$max      = isset( $o['max_body'] ) ? $o['max_body'] : $this->opts['max_body'];
 		$insecure = ! empty( $o['insecure'] ) || $this->insecure;
+		$hbytes   = 0;
 
-		$ch = curl_init( $url );
+		// Do curl idzie adres złożony od nowa z części, z tym samym hostem i portem co przypięty adres IP.
+		// Bez tego np. „HTTPS://” dawało port 80 w CURLOPT_RESOLVE, a curl łączył się na 443 z własnym, niesprawdzonym zapytaniem DNS.
+		$ch = curl_init( $safe['url'] );
 		curl_setopt_array(
 			$ch,
 			array(
 				CURLOPT_RESOLVE        => array( $host . ':' . $port . ':' . $ip ),
+				CURLOPT_IPRESOLVE      => CURL_IPRESOLVE_V4, // sprawdzamy tylko adresy IPv4, więc tylko na nie się łączymy
 				CURLOPT_PROXY          => '',
 				CURLOPT_FOLLOWLOCATION => false,
 				CURLOPT_PROTOCOLS      => CURLPROTO_HTTP | CURLPROTO_HTTPS,
@@ -1292,7 +1347,11 @@ class PrestaCheck_Scanner {
 				CURLOPT_SSL_VERIFYHOST => $insecure ? 0 : 2,
 				CURLOPT_CERTINFO       => ! empty( $o['certinfo'] ),
 				CURLOPT_HTTPHEADER     => array( 'Accept: text/html,application/xhtml+xml,*/*;q=0.8', 'Accept-Language: pl-PL,pl;q=0.9,en;q=0.5' ),
-				CURLOPT_HEADERFUNCTION => function ( $ch, $line ) use ( &$hdrs ) {
+				CURLOPT_HEADERFUNCTION => function ( $ch, $line ) use ( &$hdrs, &$hbytes ) {
+					$hbytes += strlen( $line );
+					if ( $hbytes > 65536 ) {
+						return 0; // nagłówki ponad 64 KB: przerywamy zamiast trzymać je w pamięci
+					}
 					if ( preg_match( '#^HTTP/\S+\s+\d+#', $line ) ) {
 						$hdrs = array(); // nowy blok nagłówków (np. po 100 Continue)
 					} elseif ( false !== strpos( $line, ':' ) ) {
@@ -1357,6 +1416,14 @@ class PrestaCheck_Scanner {
 	public function fetch_follow( $url, $max = 5, $insecure = false ) {
 		$last = null;
 		for ( $i = 0; $i <= $max; $i++ ) {
+			try {
+				$url = $this->safe_url( $url )['url'];
+			} catch ( PrestaCheck_Exception $e ) {
+				if ( $i > 0 ) {
+					return $last; // przekierowanie pod niedozwolony adres – zatrzymujemy się na poprzednim kroku
+				}
+				return array( 'ok' => false, 'status' => 0, 'headers' => array(), 'body' => '', 'url' => (string) $url, 'ttfb' => 0, 'ssl_error' => false, 'errno' => -1, 'cert_expires' => null, 'error' => $e->getMessage() );
+			}
 			$is_https = 0 === strpos( $url, 'https://' );
 			$r        = $this->request( $url, array( 'certinfo' => $is_https && ! $insecure, 'insecure' => $insecure ) );
 			if ( ! empty( $r['error'] ) && $i > 0 ) {
@@ -1429,6 +1496,18 @@ class PrestaCheck_Scanner {
 	/* =====================================================================
 	 *  POMOCNICZE
 	 * ===================================================================== */
+
+	/** Czy adres należy do tej samej witryny co $base: ten sam host bez „www.” albo jego subdomena. */
+	private function same_site( $url, $base ) {
+		$a = strtolower( (string) parse_url( (string) $url, PHP_URL_HOST ) );
+		$b = strtolower( (string) parse_url( (string) $base, PHP_URL_HOST ) );
+		$a = preg_replace( '/^www\./', '', rtrim( $a, '.' ) );
+		$b = preg_replace( '/^www\./', '', rtrim( $b, '.' ) );
+		if ( '' === $a || '' === $b ) {
+			return false;
+		}
+		return $a === $b || substr( $a, -strlen( '.' . $b ) ) === '.' . $b || substr( $b, -strlen( '.' . $a ) ) === '.' . $a;
+	}
 
 	private static function close( $ch ) {
 		if ( PHP_VERSION_ID < 80000 ) {

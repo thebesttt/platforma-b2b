@@ -108,8 +108,12 @@ final class AuthController extends Controller
         }
         // Adres e-mail z zaproszenia jest stały: konto powstaje dla osoby, do której trafił link.
         $v = ['company' => $r->str('company'), 'nip' => $r->str('nip'), 'name' => $r->str('name'), 'email' => $inv ? (string) $inv['email'] : $r->str('email')];
+        // Adres administratora platformy rejestruje się tylko z kodem SIGNUP_CODE (albo z zaproszenia wystawionego przez administratora).
+        $codeOk = (string) config('SIGNUP_CODE') !== '' && $kod !== '' && hash_equals((string) config('SIGNUP_CODE'), $kod);
         if (Kv::hit('signup:' . hash('sha256', $r->ip()), 3600) > 10) {
             $error = 'Zbyt wiele prób rejestracji. Spróbuj za godzinę.';
+        } elseif (!$inv && !$codeOk && Auth::isAdminEmail($v['email'])) {
+            $error = 'Tego adresu nie można użyć w otwartej rejestracji. Konto administratora zakłada się z kodem zaproszenia.';
         } elseif ($r->input('terms') !== '1') {
             $error = 'Zaakceptuj regulamin, aby założyć konto.';
         } else {
@@ -148,10 +152,20 @@ final class AuthController extends Controller
         if (!Mailer::enabled()) {
             return $this->redirect('/haslo', 'Wysyłka e-maili nie jest jeszcze skonfigurowana. Poproś właściciela konta o nowe hasło.', 'error');
         }
+        $base = $r->mailBaseUrl();
+        if ($base === '') {
+            error_log('[auth] reset hasła: brak APP_URL, link z nagłówka Host mógłby prowadzić na obcą stronę');
+            return $this->redirect('/haslo', 'Wysyłka linków nie jest skonfigurowana (adres panelu). Poproś właściciela konta o nowe hasło.', 'error');
+        }
         $email = mb_strtolower($r->str('email'));
         $u = filter_var($email, FILTER_VALIDATE_EMAIL) ? $this->db()->one('SELECT id, org_id, email FROM users WHERE email = ?', [$email]) : null;
+        // Najwyżej 3 wiadomości na godzinę na jeden adres, z dowolnej liczby adresów IP: nikt nie zasypie cudzej skrzynki.
+        // Odpowiedź się nie zmienia, więc limit nie zdradza, czy konto istnieje.
+        if ($u && Kv::hit('pwreset-mail:' . hash('sha256', $email), 3600) > 3) {
+            $u = null;
+        }
         if ($u) {
-            $link = self::passwordLink((int) $u['id'], 3600, $r->baseUrl());
+            $link = self::passwordLink((int) $u['id'], 3600, $base);
             Mailer::send((string) $u['email'], 'Nowe hasło: ' . config('APP_NAME'),
                 "Ktoś poprosił o nowe hasło do konta w panelu " . config('APP_NAME') . ".\n\nUstaw hasło pod tym adresem (link działa godzinę):\n" . $link
                 . "\n\nJeśli to nie Ty, zignoruj tę wiadomość. Hasło się nie zmieni.", (int) $u['org_id'], 'password_reset');

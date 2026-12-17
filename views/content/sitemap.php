@@ -13,7 +13,8 @@ $types = Ruleset::pageTypes();
 </header>
 <?= View::partial('partials/audit_nav', ['on' => 'ai']) ?>
 
-<form method="get" action="/audyt/tresc/mapa" class="card">
+<form method="post" action="/audyt/tresc/mapa/pobierz" class="card">
+  <?= csrf_field() ?>
   <div class="field"><label for="site">Adres witryny</label>
     <div class="searchbar"><input id="site" name="url" type="text" inputmode="url" required placeholder="twojafirma.pl" value="<?= e($site) ?>"><button class="btn" type="submit" data-busy="Pobieram…">Pobierz listę stron</button></div></div>
 </form>

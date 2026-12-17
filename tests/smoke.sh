@@ -26,11 +26,19 @@ for p in /.env /../src/bootstrap.php /src/bootstrap.php /migrations/001_init.php
   [ "$code" = "404" ] || [ "$code" = "400" ] || [ "$code" = "403" ] || fail "$p zwraca $code (powinno być niedostępne)"
 done
 
-# Zadania cykliczne tylko z tokenem.
-code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/cron/run")
+# Zadania cykliczne tylko metodą POST i z tokenem w nagłówku (token w adresie trafiałby do logów).
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/cron/run")
 [ "$code" = "401" ] || fail "cron bez tokenu powinien zwrócić 401 (jest $code)"
-code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/cron/run?token=zly")
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-Cron-Token: zly" "$BASE/cron/run")
 [ "$code" = "401" ] || fail "cron ze złym tokenem powinien zwrócić 401 (jest $code)"
+code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/cron/run")
+[ "$code" = "405" ] || [ "$code" = "404" ] || fail "cron metodą GET powinien być niedostępny (jest $code)"
+
+# Publiczne strony dla klientów (widżet, zgoda, raporty, wypisanie) działają bez sesji: żadnego pliku cookie.
+for p in /r/zly-token /z/zlykod1234 /m/zly-token /raport/zly-token /wypisz/zly-token /w/0000000000000000.js; do
+  curl -s -o /dev/null -D "$HDR" "$BASE$p"
+  if grep -qi "^set-cookie:" "$HDR"; then fail "$p ustawia plik cookie (powinno działać bez sesji)"; fi
+done
 
 # Strony aplikacji wymagają logowania.
 loc=$(curl -s -o /dev/null -w '%{redirect_url}' "$BASE/pulpit")
@@ -55,7 +63,11 @@ loc=$(curl -s -o /dev/null -w '%{redirect_url}' -c "$JAR" -b "$JAR" \
   --data-urlencode "_csrf=$TOKEN" --data-urlencode "kod=$CODE" --data-urlencode "company=Smoke Test sp. z o.o." --data-urlencode "email=$EMAIL" \
   --data-urlencode "password=haslo-smoke-test" --data-urlencode "terms=1" "$BASE/rejestracja")
 echo "$loc" | grep -q "/pulpit" || fail "rejestracja (przekierowanie: $loc)"
-for p in /pulpit /przetargi /przetargi/szukaj /profile/nowy /oferty /biblioteka /kontrahenci /klienci /klienci/nowy /audyt /audyt/porownanie /reklamy /ustawienia; do
+# Wszystkie moduły, także audyt treści i wytyczne (czytają plik resources/audyt-ai-rules.json, którego kiedyś brakowało w obrazie).
+for p in /pulpit /monitory /przetargi /przetargi/szukaj /przetargi/wyniki /przetargi/plany /profile/nowy /oferty /oferty/nabory /biblioteka \
+         /kontrahenci /klienci /klienci/nowy /klienci/potencjalni /klienci/kampanie /klienci/dotacje-ue /klienci/zapytania /klienci/przypomnienia \
+         /zapytania /zapytania/ustawienia /zapytania/podglad /zapytania/wyniki /zapytania/wiedza \
+         /audyt /audyt/porownanie /audyt/tresc /audyt/wytyczne /audyt/tresc/mapa /audyt/widocznosc /reklamy /ustawienia; do
   code=$(curl -s -o /dev/null -w '%{http_code}' -c "$JAR" -b "$JAR" "$BASE$p")
   [ "$code" = "200" ] || fail "$p zwraca $code"
 done
@@ -69,12 +81,12 @@ curl -fsS -c "$JAR" -b "$JAR" "$BASE/profile" | grep -q "Roboty drogowe" || fail
 
 # Import z tokenem (tylko gdy podano token): sprawdza połączenie z BZP/TED z tego serwera.
 if [ -n "$CRON" ]; then
-  code=$(curl -s -o /dev/null -w '%{http_code}' -H "X-Cron-Token: $CRON" "$BASE/cron/run?task=watchlist")
-  [ "$code" = "200" ] || fail "cron z nagłówkiem X-Cron-Token zwraca $code"
-  code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $CRON" "$BASE/cron/run?task=watchlist")
-  [ "$code" = "200" ] || fail "cron z nagłówkiem Authorization zwraca $code"
   code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-Cron-Token: $CRON" "$BASE/cron/run?task=watchlist")
-  [ "$code" = "200" ] || fail "cron metodą POST zwraca $code"
+  [ "$code" = "200" ] || fail "cron z nagłówkiem X-Cron-Token zwraca $code"
+  code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $CRON" "$BASE/cron/run?task=watchlist")
+  [ "$code" = "200" ] || fail "cron z nagłówkiem Authorization zwraca $code"
+  code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/cron/run?task=watchlist&token=$CRON")
+  [ "$code" = "401" ] || fail "token cron w adresie nie powinien działać (jest $code)"
 fi
 rm -f "$JAR" "$HDR"
 echo "Test dymny OK: $BASE"

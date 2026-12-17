@@ -303,6 +303,7 @@ final class GscFile
         if (str_starts_with($s, "\xEF\xBB\xBF")) {
             $s = substr($s, 3);
         }
-        return mb_check_encoding($s, 'UTF-8') ? $s : (string) mb_convert_encoding($s, 'UTF-8', 'Windows-1250');
+        // mbstring nie zna Windows-1250 (mb_convert_encoding rzucał błąd przy takim pliku), stąd legacy_to_utf8.
+        return mb_check_encoding($s, 'UTF-8') ? $s : legacy_to_utf8($s);
     }
 }

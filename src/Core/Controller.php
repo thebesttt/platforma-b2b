@@ -19,12 +19,26 @@ abstract class Controller
         return Response::redirect($to);
     }
 
+    /**
+     * Powrót na stronę, z której przyszło żądanie (nagłówek Referer), albo na $fallback. Tylko na stronę panelu:
+     * host z Referer musi być hostem panelu, a ścieżka zaczyna się od jednego ukośnika i nie ma „\” ani znaków sterujących
+     * (przeglądarki czytają „/\host” jak „//host”, czyli adres obcej strony).
+     */
     protected function back(Request $r, string $fallback, ?string $flash = null, string $type = 'success'): Response
     {
-        $ref = (string) ($r->server['HTTP_REFERER'] ?? '');
-        $path = parse_url($ref, PHP_URL_PATH);
-        $query = parse_url($ref, PHP_URL_QUERY);
-        $to = (is_string($path) && str_starts_with($path, '/') && !str_starts_with($path, '//')) ? $path . ($query ? '?' . $query : '') : $fallback;
+        $ref = parse_url((string) ($r->server['HTTP_REFERER'] ?? ''));
+        $to = $fallback;
+        if (is_array($ref) && is_string($ref['path'] ?? null)) {
+            $own = [
+                strtolower((string) parse_url($r->baseUrl(), PHP_URL_HOST)),
+                strtolower((string) preg_replace('/:\d+$/', '', (string) ($r->server['HTTP_HOST'] ?? ''))),
+            ];
+            $path = $ref['path'] . (($ref['query'] ?? '') !== '' ? '?' . $ref['query'] : '');
+            if (in_array(strtolower((string) ($ref['host'] ?? '')), $own, true) && str_starts_with($path, '/') && !str_starts_with($path, '//')
+                && !preg_match('/[\\\\\x00-\x1f\x7f]/', $path)) {
+                $to = $path;
+            }
+        }
         return $this->redirect($to, $flash, $type);
     }
 

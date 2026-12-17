@@ -1,8 +1,11 @@
 name: Codzienny import przetargów i odświeżenie kontrahentów
 
 # Codziennie rano (ok. 6:20 czasu polskiego zimą). Sekrety repozytorium (Settings → Secrets and variables → Actions):
-#   DATABASE_URL - zewnętrzny adres bazy (zalecane): import działa bezpośrednio w GitHub Actions, bez limitów czasu hostingu,
-#   albo APP_URL + CRON_TOKEN - wtedy zadanie wywołuje aplikację (CRON_TOKEN taki sam jak w Render).
+#   APP_URL + CRON_TOKEN (zalecane): zadanie wywołuje aplikację, która ma wszystkie klucze (poczta, AI, Google).
+#     CRON_TOKEN taki sam jak w Render. Wszystkie ustawienia zostają w jednym miejscu, w Render.
+#   DATABASE_URL (opcjonalnie, dodatkowo): import z rejestrów działa wtedy bezpośrednio w GitHub Actions, bez limitu czasu
+#     hostingu (więcej wyników przetargów, plik z projektami UE), a resztę zadań i tak robi aplikacja (APP_URL + CRON_TOKEN).
+#     Sam DATABASE_URL bez APP_URL robi tylko import: bez kluczy aplikacji nie wyjdzie poranny przegląd ani alarm o źródłach.
 on:
   schedule:
     - cron: '20 5 * * *'
@@ -29,16 +32,25 @@ jobs:
           php-version: '8.3'
           extensions: curl, mbstring, intl, pdo_pgsql
           coverage: none
-      - name: Import bezpośrednio do bazy
+      - name: Import z rejestrów bezpośrednio do bazy
+        id: data
         if: env.DATABASE_URL != ''
-        run: php bin/console migrate && php bin/console daily
-      - name: Wywołanie zadania w aplikacji
-        if: env.DATABASE_URL == '' && env.APP_URL != ''
+        run: php bin/console migrate && php bin/console daily data
+      - name: Zadania aplikacji
+        # Także po nieudanym imporcie: jedno niedziałające źródło nie może zatrzymać porannego przeglądu.
+        if: ${{ !cancelled() && env.APP_URL != '' && env.CRON_TOKEN != '' }}
         run: |
-          # Darmowa instancja Render usypia - pierwsze zapytanie ją budzi.
+          # Uśpiona instancja budzi się przy pierwszym zapytaniu.
           curl -s -o /dev/null --max-time 120 "$APP_URL/zdrowie" || true
+          TASK=daily
+          if [ -n "$DATABASE_URL" ]; then TASK=app; fi
           curl -fsS --retry 3 --retry-delay 20 --max-time 1500 -X POST \
-            -H "X-Cron-Token: $CRON_TOKEN" "$APP_URL/cron/run?task=daily"
-      - name: Brak konfiguracji
-        if: env.DATABASE_URL == '' && env.APP_URL == ''
-        run: echo "Ustaw sekret DATABASE_URL albo APP_URL i CRON_TOKEN, żeby włączyć codzienny import."
+            -H "X-Cron-Token: $CRON_TOKEN" "$APP_URL/cron/run?task=$TASK"
+      - name: Brak adresu aplikacji
+        if: env.APP_URL == '' || env.CRON_TOKEN == ''
+        run: |
+          if [ -n "$DATABASE_URL" ]; then
+            echo "::warning::Ustaw też sekrety APP_URL i CRON_TOKEN. Bez nich działa tylko import: poranny przegląd, alarmy o źródłach, audyty AI i dane z Google czekają."
+          else
+            echo "Ustaw sekrety APP_URL i CRON_TOKEN (albo dodatkowo DATABASE_URL), żeby włączyć codzienne zadania."
+          fi

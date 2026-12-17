@@ -190,7 +190,8 @@ final class SourceHealth
         }
         $alerted = 0;
         if (($down || $up) && Mailer::enabled()) {
-            $url = rtrim((string) Config::get('APP_URL'), '/') . '/administracja#zrodla';
+            // Na start panel działa pod adresem od Render (bez APP_URL), więc bierzemy adres z konfiguracji tak jak wszędzie.
+            $url = Config::appUrl() . '/administracja#zrodla';
             $subject = $down ? 'Panel: ' . count($down) . ' ' . plural(count($down), 'źródło danych nie działa', 'źródła danych nie działają', 'źródeł danych nie działa') : 'Panel: źródła danych znów działają';
             $text = "Dzień dobry,\n\nzadanie dzienne panelu " . Config::get('APP_NAME') . " sprawdziło źródła danych.\n\n"
                 . ($down ? "Nie działa:\n" . implode("\n", $down) . "\n\n" : '') . ($up ? "Wróciło:\n" . implode("\n", $up) . "\n\n" : '')

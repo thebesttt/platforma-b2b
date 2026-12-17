@@ -15,6 +15,15 @@ final class OrgData
     /** Kolumny, które nie opuszczają bazy. */
     private const HIDDEN = ['password_hash', 'totp_secret', 'recovery_json', 'value_enc', 'token_hash', 'session_epoch'];
 
+    /** Wiadomości z linkami do przejęcia konta (nowe hasło, zaproszenia) nie trafiają do eksportu nawet zamaskowane. */
+    private const SECRET_MAIL_KINDS = ['password_reset', 'invite', 'platform_invite'];
+
+    /**
+     * Tabele firmy bez własnej kolumny org_id: dane bierzemy przez tabelę nadrzędną.
+     * @var array<string, array{0: string, 1: string}> tabela => [kolumna z identyfikatorem rodzica, tabela rodzica]
+     */
+    private const CHILD_TABLES = ['offer_sections' => ['offer_id', 'offers']];
+
     private const MAX_ROWS = 50_000;
 
     /** @return string[] tabele z kolumną org_id */
@@ -52,7 +61,20 @@ final class OrgData
         $files = ['firma.json' => $clean($db->all('SELECT * FROM organizations WHERE id = ?', [$orgId]))];
         $rows = 0;
         foreach (self::tables() as $table) {
-            $data = $clean($db->all("SELECT * FROM $table WHERE org_id = ? ORDER BY 1 LIMIT " . self::MAX_ROWS, [$orgId]));
+            $sql = match ($table) {
+                // Treść plików SWZ to dane binarne (w PostgreSQL strumień), których nie da się zapisać w JSON. Zostaje nazwa, rozmiar i tekst.
+                'tender_documents' => 'SELECT id, org_id, tender_id, filename, mime, size, text, uploaded_by, created_at FROM tender_documents WHERE org_id = ?',
+                'outbox' => "SELECT * FROM outbox WHERE org_id = ? AND kind NOT IN ('" . implode("', '", self::SECRET_MAIL_KINDS) . "')",
+                default => "SELECT * FROM $table WHERE org_id = ?",
+            };
+            $data = $clean($db->all($sql . ' ORDER BY 1 LIMIT ' . self::MAX_ROWS, [$orgId]));
+            if ($data) {
+                $files[$table . '.json'] = $data;
+                $rows += count($data);
+            }
+        }
+        foreach (self::CHILD_TABLES as $table => [$col, $parent]) {
+            $data = $clean($db->all("SELECT c.* FROM $table c JOIN $parent p ON p.id = c.$col WHERE p.org_id = ? ORDER BY c.id LIMIT " . self::MAX_ROWS, [$orgId]));
             if ($data) {
                 $files[$table . '.json'] = $data;
                 $rows += count($data);
@@ -62,7 +84,9 @@ final class OrgData
         $zip = new \ZipArchive();
         $zip->open($path, \ZipArchive::OVERWRITE);
         $zip->addFromString('CZYTAJ.txt', "Dane firmy z panelu " . Config::get('APP_NAME') . ", stan na " . now_utc() . " UTC.\n"
-            . "Każdy plik to jedna tabela w formacie JSON. Brakuje w nich haseł, kluczy logowania dwuetapowego i zaszyfrowanych tokenów połączeń.\n"
+            . "Każdy plik to jedna tabela w formacie JSON. Brakuje w nich haseł, kluczy logowania dwuetapowego, zaszyfrowanych tokenów połączeń\n"
+            . "i wiadomości z linkami do ustawienia hasła. Linki z tokenami w dzienniku wysyłki są zamaskowane.\n"
+            . "Pliki dokumentów przetargowych (SWZ) są opisane w tender_documents.json razem z odczytanym tekstem. Same pliki pobierzesz z kart przetargów.\n"
             . "Publiczne dane o przetargach i firmach z rejestrów nie są danymi tej firmy, więc ich tu nie ma.\n");
         foreach ($files as $name => $data) {
             $zip->addFromString($name, (string) json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT | JSON_INVALID_UTF8_SUBSTITUTE));

@@ -68,14 +68,26 @@ final class Mailer
             $error = 'Wysyłka e-maili nie jest skonfigurowana (zmienne RESEND_API_KEY i MAIL_FROM).';
         }
         try {
+            // W dzienniku wysyłki nie zostają linki z tokenami (nowe hasło, zaproszenie, wypisanie, raport): dziennik trafia
+            // do eksportu danych firmy i do kopii bazy, a link z niego pozwoliłby przejąć cudze konto. Tylko w trybie lokalnym
+            // („log”, nic nie wychodzi) zostawiamy pełną treść, bo dziennik jest wtedy jedynym miejscem, gdzie widać link.
             Db::get()->insert('outbox', [
-                'org_id' => $orgId, 'recipient' => $to, 'subject' => $subject, 'body' => $text,
+                'org_id' => $orgId, 'recipient' => $to, 'subject' => $subject, 'body' => $driver === 'log' ? $text : self::redact($text),
                 'kind' => $kind, 'status' => $status, 'error' => $error, 'created_at' => now_utc(),
             ]);
         } catch (\Throwable $e) {
             error_log('[mail] zapis do outbox: ' . $e->getMessage());
         }
         return ['ok' => in_array($status, ['sent', 'logged'], true), 'status' => $status] + ($error ? ['error' => $error] : []);
+    }
+
+    /**
+     * Treść do dziennika: długie tokeny w adresach (po ukośniku albo znaku =) zastąpione opisem.
+     * Tokeny platformy mają co najmniej 24 znaki, a zwykłe adresy stron takich fragmentów prawie nie mają.
+     */
+    public static function redact(string $text): string
+    {
+        return (string) preg_replace('#(?<=[/=])[A-Za-z0-9_\-]{24,}#', '[ukryty]', $text);
     }
 
     /**

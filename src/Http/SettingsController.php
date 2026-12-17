@@ -28,7 +28,7 @@ final class SettingsController extends Controller
             $limits[$key] = ['label' => $label, 'hint' => $hint, 'used' => $usage[$key], 'limit' => Plans::limit($org, $key)];
         }
         return $this->view('settings/index', [
-            'plan' => ['key' => Plans::of($org), 'name' => Plans::name($org), 'limits' => $limits, 'renews' => gmdate('Y-m-01', strtotime('+1 month')), 'sales' => (string) config('SALES_EMAIL')],
+            'plan' => ['key' => Plans::of($org), 'name' => Plans::name($org), 'limits' => $limits, 'renews' => (new \DateTimeImmutable('first day of next month'))->format('Y-m-01'), 'sales' => (string) config('SALES_EMAIL')],
             'org' => $org, 'user' => Auth::user(), 'team' => $team, 'aiEnabled' => Claude::enabled(), 'title' => 'Ustawienia',
             'theme' => Brand::theme($org), 'modules' => Brand::modules($org), 'mail' => Mailer::driver(), 'digest' => (Brand::settings($org)['digest'] ?? true) !== false,
             'outbox' => $this->db()->all('SELECT recipient, subject, status, error, created_at FROM outbox WHERE org_id = ? ORDER BY id DESC LIMIT 6', [$this->orgId()]),
@@ -60,9 +60,23 @@ final class SettingsController extends Controller
         return $this->redirect('/ustawienia', 'Zapisano. Dane firmy trafią do formularzy ofert i wezwań do zapłaty.');
     }
 
+    /**
+     * Limit prób sprawdzenia hasła albo kodu z aplikacji na zalogowanym koncie: 10 na 15 minut na osobę, wspólny dla zmiany
+     * hasła, włączania i wyłączania logowania dwuetapowego i usuwania firmy. Bez niego przejęta sesja pozwalała zgadywać kody.
+     */
+    private function tooManyChecks(): bool
+    {
+        return Kv::hit('verify:' . Auth::id(), 900) > 10;
+    }
+
+    private const TOO_MANY = 'Zbyt wiele prób. Spróbuj ponownie za 15 minut.';
+
     public function password(Request $r): Response
     {
         $u = Auth::user();
+        if ($this->tooManyChecks()) {
+            return $this->redirect('/ustawienia#haslo', self::TOO_MANY, 'error');
+        }
         if (!password_verify((string) $r->input('current', ''), (string) $u['password_hash'])) {
             return $this->redirect('/ustawienia#haslo', 'Obecne hasło jest nieprawidłowe.', 'error');
         }
@@ -211,8 +225,12 @@ final class SettingsController extends Controller
         if (!filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($password) < 10 || strlen($password) > Auth::MAX_PASSWORD_BYTES) {
             return $this->redirect('/ustawienia#zespol', Mailer::enabled() ? 'Podaj poprawny e-mail. Hasło startowe jest opcjonalne, ale musi mieć co najmniej 10 znaków.' : 'Podaj e-mail i hasło startowe (co najmniej 10 znaków).', 'error');
         }
-        if ($this->db()->val('SELECT 1 FROM users WHERE email = ?', [$email])) {
+        if ($this->db()->val('SELECT 1 FROM users WHERE LOWER(email) = ?', [$email])) {
             return $this->redirect('/ustawienia#zespol', 'Ten adres e-mail ma już konto.', 'error');
+        }
+        // Adres administratora platformy może dodać tylko firma, w której administrator już jest (drugi adres zapasowy).
+        if (Auth::isAdminEmail($email) && !Plans::isOperator($this->orgId())) {
+            return $this->redirect('/ustawienia#zespol', 'Tego adresu nie można dodać do zespołu. Jest zarezerwowany dla administratora platformy.', 'error');
         }
         if (!Plans::room(Auth::org(), 'team')) {
             return $this->redirect('/ustawienia#zespol', 'Pakiet ' . Plans::name(Auth::org()) . ' obejmuje ' . (int) Plans::limit(Auth::org(), 'team') . ' osoby w zespole. Usuń kogoś albo zmień pakiet.', 'error');
@@ -295,6 +313,9 @@ final class SettingsController extends Controller
         if (!\App\Core\Secret::ready()) {
             return $this->redirect('/ustawienia/logowanie-dwuetapowe', 'Administrator platformy musi ustawić zmienną APP_SECRET (co najmniej 16 znaków). Bez niej klucza nie da się bezpiecznie zapisać.', 'error');
         }
+        if ($this->tooManyChecks()) {
+            return $this->redirect('/ustawienia/logowanie-dwuetapowe', self::TOO_MANY, 'error');
+        }
         if (!password_verify((string) $r->input('current', ''), (string) $u['password_hash'])) {
             return $this->redirect('/ustawienia/logowanie-dwuetapowe', 'Hasło jest nieprawidłowe.', 'error');
         }
@@ -327,6 +348,9 @@ final class SettingsController extends Controller
         $u = Auth::user();
         if ((int) $u['totp_on'] !== 1) {
             return $this->redirect('/ustawienia/logowanie-dwuetapowe');
+        }
+        if ($this->tooManyChecks()) {
+            return $this->redirect('/ustawienia/logowanie-dwuetapowe', self::TOO_MANY, 'error');
         }
         if (!password_verify((string) $r->input('current', ''), (string) $u['password_hash']) || !\App\Core\Totp::check($u, $r->str('code'))) {
             return $this->redirect('/ustawienia/logowanie-dwuetapowe', 'Podaj hasło i aktualny kod z aplikacji albo kod zapasowy.', 'error');
@@ -361,6 +385,9 @@ final class SettingsController extends Controller
         }
         if (Plans::isOperator($this->orgId())) {
             return $this->redirect('/ustawienia#dane', 'To firma administratora platformy. Jej konta nie da się usunąć z panelu.', 'error');
+        }
+        if ($this->tooManyChecks()) {
+            return $this->redirect('/ustawienia#dane', self::TOO_MANY . ' Nic nie zostało usunięte.', 'error');
         }
         if (!password_verify((string) $r->input('current', ''), (string) Auth::user()['password_hash']) || mb_strtolower(trim($r->str('confirm'))) !== mb_strtolower(trim((string) $org['name']))) {
             return $this->redirect('/ustawienia#dane', 'Podaj hasło i przepisz dokładnie nazwę firmy. Nic nie zostało usunięte.', 'error');

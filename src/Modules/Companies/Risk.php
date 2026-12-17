@@ -44,10 +44,11 @@ final class Risk
                     trim('Status: ' . ($status ?: 'brak') . ($wl['removalDate'] ?? null ? ', wykreślenie ' . $wl['removalDate'] : '') . ($wl['removalBasis'] ?? null ? ' (' . $wl['removalBasis'] . ')' : '')),
                     'Wykaz podatników VAT', 30);
             }
-            $restored = (string) ($wl['restorationDate'] ?? '');
-            if ($status === 'Czynny' && $restored !== '' && strtotime($restored) > strtotime('-12 months', $now)) {
+            $restored = self::ts($wl['restorationDate'] ?? null);
+            $removed = self::ts($wl['removalDate'] ?? null);
+            if ($status === 'Czynny' && $restored !== null && $restored > strtotime('-12 months', $now)) {
                 $add('mid', 'Niedawno przywrócony jako podatnik VAT',
-                    'Przywrócenie do rejestru ' . date('d.m.Y', strtotime($restored)) . (!empty($wl['removalDate']) ? ', wcześniej wykreślenie ' . date('d.m.Y', strtotime((string) $wl['removalDate'])) : '') . '. Przy fakturach z okresu przed przywróceniem sprawdź status VAT na dzień faktury.',
+                    'Przywrócenie do rejestru ' . date('d.m.Y', $restored) . ($removed !== null ? ', wcześniej wykreślenie ' . date('d.m.Y', $removed) : '') . '. Przy fakturach z okresu przed przywróceniem sprawdź status VAT na dzień faktury.',
                     'Wykaz podatników VAT', 8);
             }
             if (($wl['accountCount'] ?? 0) === 0 && $status === 'Czynny') {
@@ -65,20 +66,20 @@ final class Risk
             if (preg_match('/likwidac|upad[lł]o|restruktury|zarz[aą]d przymusow/u', $d6)) {
                 $add('high', 'Likwidacja, upadłość lub restrukturyzacja w KRS', 'Dział 6 odpisu KRS zawiera informację o likwidacji, upadłości albo restrukturyzacji.', 'KRS, dział 6', 40);
             }
-            if (!empty($krs['registered_at'])) {
-                $ageDays = ($now - strtotime($krs['registered_at'])) / 86400;
-                if ($ageDays < 365) {
-                    $add('mid', 'Młoda spółka', 'Wpis do KRS ' . date('d.m.Y', strtotime($krs['registered_at'])) . ' - mniej niż rok historii.', 'KRS', 10);
-                }
+            // Daty, których nie da się odczytać, pomijamy: strtotime() zwraca wtedy false, a false w rachunku to 1 stycznia 1970.
+            $registered = self::ts($krs['registered_at'] ?? null);
+            if ($registered !== null && ($now - $registered) / 86400 < 365) {
+                $add('mid', 'Młoda spółka', 'Wpis do KRS ' . date('d.m.Y', $registered) . ' - mniej niż rok historii.', 'KRS', 10);
             }
             $form = mb_strtolower((string) ($krs['legal_form'] ?? ''));
             if (str_contains($form, 'ograniczon') || str_contains($form, 'akcyjn')) {
                 $end = $krs['last_statement_period_end'] ?? null;
+                $endTs = self::ts($end);
                 $limit = strtotime('-20 months', $now);
-                $registeredLongAgo = empty($krs['registered_at']) || strtotime($krs['registered_at']) < strtotime('-24 months', $now);
-                if ($registeredLongAgo && (!$end || strtotime($end) < $limit)) {
-                    $add('mid', 'Brak aktualnego sprawozdania finansowego', $end
-                        ? 'Ostatnie złożone sprawozdanie dotyczy okresu do ' . date('d.m.Y', strtotime($end)) . '.'
+                $registeredLongAgo = empty($krs['registered_at']) || ($registered !== null && $registered < strtotime('-24 months', $now));
+                if ($registeredLongAgo && (!$end || ($endTs !== null && $endTs < $limit))) {
+                    $add('mid', 'Brak aktualnego sprawozdania finansowego', $endTs !== null
+                        ? 'Ostatnie złożone sprawozdanie dotyczy okresu do ' . date('d.m.Y', $endTs) . '.'
                         : 'W KRS nie ma wzmianki o złożonym sprawozdaniu finansowym.', 'KRS, dział 3', 15);
                 }
             }
@@ -100,5 +101,13 @@ final class Risk
         };
         usort($signals, static fn ($a, $b) => $b['weight'] <=> $a['weight']);
         return ['score' => $score, 'label' => $label, 'level' => $level, 'signals' => $signals];
+    }
+
+    /** Data z rejestru jako znacznik czasu albo null, gdy pole jest puste lub nieczytelne. */
+    private static function ts(mixed $v): ?int
+    {
+        $v = trim((string) $v);
+        $t = $v !== '' ? strtotime($v) : false;
+        return $t === false ? null : $t;
     }
 }

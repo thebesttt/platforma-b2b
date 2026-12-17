@@ -21,6 +21,10 @@ final class Secret
 
     public static function encrypt(string $plain): string
     {
+        // Bez APP_SECRET klucz byłby stały i znany, więc szyfrowanie nic by nie dawało. Wywołujący sprawdza ready() wcześniej.
+        if (!self::ready()) {
+            throw new \RuntimeException('Brak APP_SECRET (co najmniej 16 znaków): sekretu nie da się bezpiecznie zapisać.');
+        }
         $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
         return self::PREFIX . base64_encode($nonce . sodium_crypto_secretbox($plain, $nonce, self::key()));
     }

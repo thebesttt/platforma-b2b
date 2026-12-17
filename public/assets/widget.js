@@ -135,6 +135,9 @@
 
   /** Zapytanie do panelu. Treść idzie jako text/plain, więc przeglądarka nie wysyła zapytania wstępnego. */
   function api(action, data) {
+    data = data || {};
+    // Podgląd w panelu: token podglądu z kodu widżetu (na stronach klientów go nie ma).
+    if (CFG.pv) data.pv = CFG.pv;
     var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
     var timedOut = false;
     var timer = ctrl ? setTimeout(function () { timedOut = true; ctrl.abort(); }, TIMEOUT[action] || 20000) : null;
@@ -143,7 +146,7 @@
       mode: 'cors',
       credentials: 'omit',
       headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-      body: JSON.stringify(data || {}),
+      body: JSON.stringify(data),
       signal: ctrl ? ctrl.signal : undefined
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) {

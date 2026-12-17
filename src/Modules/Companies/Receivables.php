@@ -37,8 +37,22 @@ final class Receivables
             return 0;
         }
         $now ??= time();
-        $due = strtotime((string) $r['due_at'] . ' 00:00:00');
-        return max(0, (int) floor(($now - $due) / 86400));
+        // Różnica dat kalendarzowych (dzień w Polsce), nie sekund: przy zmianie czasu doba ma 23 albo 25 godzin
+        // i dzielenie przez 86400 dawało o jeden dzień mniej.
+        $due = new \DateTimeImmutable(substr((string) $r['due_at'], 0, 10) . ' 00:00:00 UTC');
+        $today = new \DateTimeImmutable(date('Y-m-d', $now) . ' 00:00:00 UTC');
+        return max(0, (int) $due->diff($today)->format('%r%a'));
+    }
+
+    /**
+     * Ten sam dzień w następnym miesiącu, a gdy go nie ma, ostatni dzień miesiąca (art. 112 k.c.): wezwanie z 31 stycznia
+     * daje 28 lutego. „+1 month” w PHP przeskakiwało na 3 marca.
+     */
+    public static function addMonth(int $ts): int
+    {
+        $d = (new \DateTimeImmutable('@' . $ts))->setTimezone(new \DateTimeZone(date_default_timezone_get()));
+        $next = $d->modify('first day of next month');
+        return $next->setDate((int) $next->format('Y'), (int) $next->format('n'), min((int) $d->format('j'), (int) $next->format('t')))->getTimestamp();
     }
 
     /**
@@ -51,7 +65,7 @@ final class Receivables
         $days = self::daysOverdue($r, $now);
         $demandAt = !empty($r['demand_sent_at']) ? strtotime((string) $r['demand_sent_at'] . ' 00:00:00') : null;
         // „Co najmniej miesiąc” liczymy kalendarzowo: wezwanie z 14.10 → wpis możliwy od 14.11.
-        $waitUntil = $demandAt !== null ? strtotime('+1 month', $demandAt) : null;
+        $waitUntil = $demandAt !== null && $demandAt !== false ? self::addMonth($demandAt) : null;
         $waitOk = $waitUntil !== null && $now >= $waitUntil;
         $checks = [
             ['ok' => empty($r['paid_at']), 'text' => 'Należność nie została zapłacona'],

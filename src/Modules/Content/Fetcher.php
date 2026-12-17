@@ -37,8 +37,9 @@ final class Fetcher
                 'time' => (float) ($r['time'] ?? 0.2), 'ssl_error' => !empty($r['ssl_error'])];
         }
         try {
+            // Silnik sam sprawdza adres przy każdym zapytaniu (schemat, host, port, adres IP), także długie adresy podstron.
             $scanner = Audit::scanner();
-            $scanner->normalize_url($url);
+            $url = $scanner->safe_url($url)['url'];
             $r = $scanner->request($url, ['user_agent' => $ua, 'timeout' => $timeout, 'max_body' => $maxBody, 'certinfo' => str_starts_with($url, 'https://')]);
         } catch (\Throwable $e) {
             return ['ok' => false, 'status' => 0, 'headers' => [], 'body' => '', 'url' => $url, 'time' => 0.0, 'ssl_error' => false, 'error' => Audit::localize($e->getMessage())];
@@ -75,6 +76,27 @@ final class Fetcher
             return ['final' => $r, 'chain' => $chain, 'loop' => false];
         }
         return ['final' => $r, 'chain' => $chain, 'loop' => true];
+    }
+
+    /**
+     * Adres w zapisie ASCII, jak wysyła go przeglądarka: domena z polskimi literami w punycode (xn--…), a polskie litery
+     * i spacje w ścieżce zapisane procentowo. Reszta adresu bez zmian.
+     */
+    public static function ascii(string $url): string
+    {
+        $p = parse_url($url);
+        if (!is_array($p) || empty($p['host'])) {
+            return $url;
+        }
+        $host = (string) $p['host'];
+        if (preg_match('/[^\x20-\x7e]/', $host) && function_exists('idn_to_ascii')) {
+            $ascii = idn_to_ascii(mb_strtolower($host), IDNA_DEFAULT, INTL_IDNA_VARIANT_UTS46);
+            if (is_string($ascii) && $ascii !== '') {
+                $pos = strpos($url, $host);
+                $url = $pos !== false ? substr_replace($url, $ascii, $pos, strlen($host)) : $url;
+            }
+        }
+        return (string) preg_replace_callback('/[^\x21-\x7e]/', static fn (array $m): string => rawurlencode($m[0]), $url);
     }
 
     public static function host(string $url): string
@@ -133,8 +155,11 @@ final class Fetcher
             return null;
         }
         $dir = preg_replace('#/[^/]*$#', '/', $b['path'] ?? '/');
-        $path = $dir . $href;
-        // Usuwamy „./” i „../”.
+        // „./” i „../” usuwamy tylko w ścieżce. Parametry i kotwica (od „?” albo „#”) zostają bez zmian,
+        // bo „..” w parametrze („?next=a/../b”) to dane, nie katalog.
+        $cut = strcspn($href, '?#');
+        $suffix = (string) substr($href, $cut);
+        $path = $dir . substr($href, 0, $cut);
         $out = [];
         foreach (explode('/', $path) as $seg) {
             if ($seg === '..') {
@@ -143,7 +168,7 @@ final class Fetcher
                 $out[] = $seg;
             }
         }
-        return $origin . '/' . ltrim(implode('/', $out), '/');
+        return $origin . '/' . ltrim(implode('/', $out), '/') . $suffix;
     }
 
     /** Adres do porównań: bez kotwicy, bez końcowego ukośnika, host małymi literami i bez „www.”. */

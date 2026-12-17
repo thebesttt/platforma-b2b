@@ -33,11 +33,44 @@ final class Kv
     /** Zwiększa licznik w oknie czasowym; zwraca nową wartość. */
     public static function hit(string $key, int $window): int
     {
-        $n = (int) (self::get($key) ?? 0) + 1;
-        $row = Db::get()->one('SELECT expires_at FROM kv WHERE k = ?', [$key]);
-        $ttl = ($row && $row['expires_at'] && (int) $row['expires_at'] > time()) ? (int) $row['expires_at'] - time() : $window;
-        self::set($key, $n, max(1, $ttl));
-        return $n;
+        return self::add($key, 1, $window);
+    }
+
+    /**
+     * Dodaje $delta do licznika w oknie czasowym jednym zapytaniem i zwraca nową wartość.
+     * Jedno zapytanie zamiast odczytu i zapisu: dwa równoległe żądania nie dostaną tej samej wartości,
+     * więc limitu nie da się przekroczyć serią jednoczesnych zapytań. Okno liczy się od pierwszego trafienia.
+     * Liczniki zapisane dawniej przez set() jako tekst JSON („"5"”) też się liczą: cudzysłowy pomijamy.
+     */
+    public static function add(string $key, int $delta, int $window): int
+    {
+        $now = time();
+        $v = Db::get()->val(
+            'INSERT INTO kv (k, v, expires_at) VALUES (?, ?, ?)
+                ON CONFLICT (k) DO UPDATE SET
+                    v = CASE WHEN kv.expires_at IS NOT NULL AND kv.expires_at < ? THEN excluded.v
+                        ELSE CAST(CAST(REPLACE(kv.v, \'"\', \'\') AS INTEGER) + ? AS TEXT) END,
+                    expires_at = CASE WHEN kv.expires_at IS NULL OR kv.expires_at < ? THEN excluded.expires_at ELSE kv.expires_at END
+                RETURNING v',
+            [$key, (string) $delta, $now + max(1, $window), $now, $delta, $now]
+        );
+        return (int) $v;
+    }
+
+    /**
+     * Blokada na czas $ttl sekund: true, gdy udało się ją założyć (nikt inny jej nie trzyma).
+     * Chroni przed dwoma równoległymi przebiegami tej samej pracy (np. zadania cykliczne uruchomione dwa razy).
+     */
+    public static function lock(string $key, int $ttl): bool
+    {
+        $db = Db::get();
+        $db->run('DELETE FROM kv WHERE k = ? AND expires_at IS NOT NULL AND expires_at < ?', [$key, time()]);
+        return $db->run('INSERT INTO kv (k, v, expires_at) VALUES (?, ?, ?) ON CONFLICT (k) DO NOTHING', [$key, '1', time() + max(1, $ttl)])->rowCount() === 1;
+    }
+
+    public static function unlock(string $key): void
+    {
+        self::forget($key);
     }
 
     public static function remember(string $key, int $ttl, callable $fn): mixed

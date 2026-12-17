@@ -88,7 +88,7 @@ $last = is_array($coverage['last'] ?? null) ? $coverage['last'] : null;
         <tr>
           <?php if ($mode === 'matches'): ?><td><span class="score <?= score_class((int) $it['score']) ?>"><?= (int) $it['score'] ?></span></td><?php endif ?>
           <td>
-            <a class="t-title" href="<?= e($it['url']) ?>" target="_blank" rel="noopener"><?= e(truncate((string) $it['subject'], 200)) ?></a>
+            <a class="t-title" href="<?= e(safe_url($it['url'])) ?>" target="_blank" rel="noopener"><?= e(truncate((string) $it['subject'], 200)) ?></a>
             <?php if (($it['match_status'] ?? '') === 'saved'): ?> <span class="chip low">zapisana</span><?php elseif (($it['match_status'] ?? '') === 'new'): ?> <span class="chip info">nowa</span><?php endif ?>
             <?php if ((int) ($it['sme'] ?? 0) === 1): ?> <span class="chip neutral">dla MŚP</span><?php endif ?>
             <?php if (($it['section'] ?? '') === 'above'): ?> <span class="chip neutral">od progów UE</span><?php endif ?>

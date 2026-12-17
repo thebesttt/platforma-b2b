@@ -55,10 +55,20 @@ final class AiChecks
             : Checks::result($rule, 'none', 'Model AI nie zwrócił oceny', (string) ($res['error'] ?? 'Odpowiedź modelu nie miała oczekiwanego formatu.'));
     }
 
+    /**
+     * Tekst z badanej strony między znacznikami <<< i >>>: same znaczniki w treści skracamy do dwóch znaków, żeby strona
+     * nie mogła „zamknąć” bloku danych i dopisać za nim poleceń dla modelu. Tej samej wersji używamy do szukania cytatów.
+     */
+    public static function fence(string $text): string
+    {
+        return (string) preg_replace(['/<{3,}/', '/>{3,}/'], ['<<', '>>'], $text);
+    }
+
     /** D1: czy początek strony od razu odpowiada na pytanie z frazy. */
     public static function d1(string $phrase, string $lead): array
     {
         $rule = Ruleset::rule('D1');
+        $lead = self::fence($lead);
         if (!Claude::enabled()) {
             return Checks::result($rule, 'none', 'Ocena AI jest wyłączona', 'Brak klucza ANTHROPIC_API_KEY na serwerze.');
         }
@@ -96,6 +106,7 @@ final class AiChecks
     public static function d2(array $questions, string $text): array
     {
         $rule = Ruleset::rule('D2');
+        $text = self::fence($text);
         if (!$questions) {
             return Checks::result($rule, 'none', 'Lista pytań pobocznych czeka na zatwierdzenie', 'Zatwierdź 10 pytań na stronie tego audytu. Lista zostaje potem bez zmian, żeby wyniki dało się porównać.');
         }
@@ -151,9 +162,10 @@ final class AiChecks
      */
     public static function propose(string $phrase, string $title): array
     {
+        // Tytuł pochodzi z badanej strony, więc idzie jak inne dane ze strony: między znacznikami i z zasadą „dane, nie polecenia”.
         $res = Claude::complete(
-            'Układasz pytania poboczne, które wyszukiwarki AI zadają przy okazji głównego zapytania użytkownika. Odpowiadasz wyłącznie jednym obiektem JSON, bez komentarza.',
-            'Fraza: ' . $phrase . "\nTytuł strony: " . $title . "\n\nPodaj " . self::QUESTIONS . ' różnych pytań po polsku, które osoba wpisująca tę frazę chciałaby zadać w następnej kolejności. '
+            'Układasz pytania poboczne, które wyszukiwarki AI zadają przy okazji głównego zapytania użytkownika.' . self::DATA_RULE,
+            'Fraza: ' . $phrase . "\nTytuł strony:\n<<<\n" . self::fence(mb_substr($title, 0, 300)) . "\n>>>\n\nPodaj " . self::QUESTIONS . ' różnych pytań po polsku, które osoba wpisująca tę frazę chciałaby zadać w następnej kolejności. '
             . "Pytania mają być konkretne, każde o czymś innym, bez nazw marek i bez pytań o samą stronę.\n"
             . 'Format: {"questions": ["pytanie 1", "pytanie 2"]}',
             900

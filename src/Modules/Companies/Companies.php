@@ -6,6 +6,7 @@ namespace App\Modules\Companies;
 
 use App\Core\Db;
 use App\Core\Nip;
+use App\Core\Plans;
 
 /** Karta firmy po NIP: pobranie z rejestrów, ocena ryzyka, obserwowanie i alerty o zmianach. */
 final class Companies
@@ -129,7 +130,8 @@ final class Companies
         if (($old['accounts'] ?? null) !== ($new['accounts'] ?? null)) {
             $out[] = 'Zmiana rachunków bankowych na białej liście VAT - potwierdź numer konta przed przelewem';
         }
-        if (($old['board'] ?? null) !== ($new['board'] ?? null) && $old['board'] !== null) {
+        // Starsze zapisy kart nie mają wszystkich pól, więc każde czytamy z „?? null”.
+        if (($old['board'] ?? null) !== ($new['board'] ?? null) && ($old['board'] ?? null) !== null) {
             $out[] = 'Zmiana składu zarządu w KRS';
         }
         if (empty($old['dzial4']) && !empty($new['dzial4'])) {
@@ -142,10 +144,10 @@ final class Companies
         if ($newDecisions) {
             $out[] = 'Nowa decyzja UOKiK o opóźnianiu płatności: ' . implode(', ', $newDecisions);
         }
-        if (($old['statement'] ?? null) !== ($new['statement'] ?? null) && $new['statement']) {
+        if (($old['statement'] ?? null) !== ($new['statement'] ?? null) && !empty($new['statement'])) {
             $out[] = 'Nowe sprawozdanie finansowe w KRS';
         }
-        if (($old['name'] ?? null) !== ($new['name'] ?? null) && $old['name']) {
+        if (($old['name'] ?? null) !== ($new['name'] ?? null) && !empty($old['name'])) {
             $out[] = 'Zmiana nazwy firmy';
         }
         return $out;
@@ -172,8 +174,13 @@ final class Companies
     /** Odświeża obserwowane firmy (zadanie codzienne). */
     public static function refreshWatched(int $limit = 80): array
     {
+        // Najpierw firmy jeszcze nieodświeżane, potem najdawniej odświeżane. Samo „ORDER BY refreshed_at” w PostgreSQL
+        // stawia puste daty na końcu, więc firmy dodane z CEIDG (bez daty) nigdy nie doczekałyby się kolejki.
+        // Obserwowane tylko przez zablokowane firmy nie zużywają dziennego limitu wykazu VAT.
         $rows = Db::get()->all(
-            'SELECT DISTINCT c.nip, c.refreshed_at FROM companies c JOIN watchlist w ON w.company_id = c.id ORDER BY c.refreshed_at LIMIT ' . (int) $limit
+            'SELECT c.nip, c.refreshed_at FROM companies c
+              WHERE EXISTS (SELECT 1 FROM watchlist w WHERE w.company_id = c.id AND ' . Plans::activeOrgs('w.org_id') . ')
+              ORDER BY CASE WHEN c.refreshed_at IS NULL THEN 0 ELSE 1 END, c.refreshed_at, c.id LIMIT ' . (int) $limit
         );
         $done = 0;
         $changed = 0;

@@ -42,6 +42,9 @@ echo View::partial('partials/seo_nav', ['site' => $site, 'tab' => $tab, 'sites' 
 <section class="card" id="wyglad" aria-labelledby="rp-brand">
   <h2 id="rp-brand" style="margin-bottom:6px">Wygląd raportów</h2>
   <p class="small muted" style="margin:0 0 12px">Logo, kolor i stopka agencji. Ustawienie dotyczy wszystkich raportów firmy. Bez logo raport pokazuje nazwę firmy: <?= e($brand['name']) ?>.</p>
+  <?php if (empty($canBrand)): ?>
+  <p class="small" style="margin:0">Wygląd raportów zmienia właściciel konta.<?php if ($brand['logo']): ?> <img src="<?= e($brand['logo']) ?>" alt="Logo w raportach" style="max-height:32px;max-width:160px;vertical-align:middle"><?php endif ?></p>
+  <?php else: ?>
   <form method="post" action="<?= e($base) ?>/raporty/wyglad" enctype="multipart/form-data" class="form-grid">
     <?= csrf_field() ?>
     <div class="field"><label for="rp-logo">Logo (PNG, JPEG, WebP albo SVG, do 200 KB)</label><input id="rp-logo" type="file" name="logo" accept=".png,.jpg,.jpeg,.webp,.svg,image/png,image/jpeg,image/webp,image/svg+xml"></div>
@@ -50,4 +53,5 @@ echo View::partial('partials/seo_nav', ['site' => $site, 'tab' => $tab, 'sites' 
     <?php if ($brand['logo']): ?><div class="field"><span class="small">Obecne logo:</span><img src="<?= e($brand['logo']) ?>" alt="Logo w raportach" style="max-height:40px;max-width:180px"><label class="small"><input type="checkbox" name="usun_logo" value="1"> usuń logo</label></div><?php endif ?>
     <div class="field" style="justify-content:flex-end"><button class="btn ghost" type="submit">Zapisz wygląd</button></div>
   </form>
+  <?php endif ?>
 </section>

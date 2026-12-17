@@ -4,7 +4,8 @@
 python3 tests/load_test.py http://localhost:10001 ci-kod [użytkownicy=5] [odwiedzający=20]
 
 Zakłada konta z kodem zaproszenia, a potem naraz: każdy użytkownik otwiera 8 ekranów panelu, a każdy odwiedzający
-przechodzi widżet od otwarcia do wysłania zapytania (podgląd z adresu panelu, więc nie trzeba dopuszczać strony).
+przechodzi widżet od otwarcia do wysłania zapytania (podgląd z adresu panelu z tokenem podglądu ze strony „Podgląd”,
+więc nie trzeba dopuszczać strony).
 Każdy odwiedzający ma inny adres w X-Forwarded-For, tak jak prawdziwi ludzie za proxy Render, więc limity prób na adres
 nie zaniżają wyniku. Kończy się błędem, gdy którekolwiek zapytanie nie przejdzie. Bez zewnętrznych bibliotek.
 """
@@ -72,24 +73,25 @@ def register(i):
         'email': 'obciazenie%d-%d@example.com' % (i, int(time.time())), 'password': 'haslo-testu-obciazenia', 'terms': '1',
     })
     assert status == 200 and url.rstrip('/').endswith('/pulpit'), 'rejestracja %d: %s %s' % (i, status, url)
-    status, html, _, _ = call(o, 'GET', '/zapytania/ustawienia')
-    m = re.search(r'/w/([a-f0-9]{16})\.js', html)
-    assert status == 200 and m, 'ustawienia widżetu %d: %s' % (i, status)
-    return o, m.group(1)
+    status, html, _, _ = call(o, 'GET', '/zapytania/podglad')
+    m = re.search(r'/w/([a-f0-9]{16})\.js\?pv=([0-9]+\.[a-f0-9]{32})', html)
+    assert status == 200 and m, 'podgląd widżetu %d: %s' % (i, status)
+    return o, (m.group(1), m.group(2))
 
 
 def visitor(n, widget):
+    widget, pv = widget
     o = opener('203.0.113.%d' % (n % 250 + 1))
     hdr = {'Origin': BASE, 'Content-Type': 'text/plain;charset=UTF-8'}
     results = []
-    status, body, t, _ = call(o, 'POST', '/w/%s/start' % widget, json.dumps({'page': BASE + '/oferta'}), hdr)
+    status, body, t, _ = call(o, 'POST', '/w/%s/start' % widget, json.dumps({'page': BASE + '/oferta', 'pv': pv}), hdr)
     results.append(('widżet: start', status, t))
     if status != 200:
         return results
     token = json.loads(body)['token']
     time.sleep(2.5)  # szybciej niż w 2 s formularz wygląda na wysłany przez automat
     status, body, t, _ = call(o, 'POST', '/w/%s/lead' % widget, json.dumps({
-        'token': token, 'name': 'Odwiedzający %d' % n, 'email': 'odwiedzajacy%d@example.com' % n, 'message': 'Test obciążenia', 'consent': True,
+        'token': token, 'name': 'Odwiedzający %d' % n, 'email': 'odwiedzajacy%d@example.com' % n, 'message': 'Test obciążenia', 'consent': True, 'pv': pv,
     }), hdr)
     try:
         saved = status == 200 and json.loads(body).get('ok') is True
@@ -111,7 +113,7 @@ def user_pages(o):
 
 def main():
     accounts = [register(i) for i in range(USERS)]
-    print('konta: %d, widżet: %s' % (len(accounts), accounts[0][1]))
+    print('konta: %d, widżet: %s' % (len(accounts), accounts[0][1][0]))
     jobs = []
     start = time.monotonic()
     with ThreadPoolExecutor(max_workers=USERS + VISITORS) as pool:

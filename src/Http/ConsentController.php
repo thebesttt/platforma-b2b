@@ -58,7 +58,7 @@ final class ConsentController extends Controller
                 $this->log($p, 'prospect.objection', ['via' => 'consent_page'], $r);
                 $state = 'refused';
             } else {
-                $res = Consents::give($p, $r->post, $r->ip(), $r->header('User-Agent'), $r->baseUrl());
+                $res = Consents::give($p, $r->post, $r->ip(), $r->header('User-Agent'), $r->mailBaseUrl());
                 if ($res['ok']) {
                     $email = (string) $res['email'];
                     $given = Consents::latest($orgId, (int) $p['id']);
@@ -93,7 +93,7 @@ final class ConsentController extends Controller
             if ($r->str('strona_www') !== '') {
                 $state = 'done'; // pole-pułapka: automat dostaje „powodzenie”, nic nie zapisujemy
             } else {
-                $res = Consents::giveOpen($org, $r->post, $r->ip(), $r->header('User-Agent'), $r->baseUrl());
+                $res = Consents::giveOpen($org, $r->post, $r->ip(), $r->header('User-Agent'), $r->mailBaseUrl());
                 if ($res['ok']) {
                     $state = 'done';
                     $email = (string) $res['email'];

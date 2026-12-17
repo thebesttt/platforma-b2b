@@ -9,6 +9,9 @@ final class Sitemap
 {
     public const MAX_URLS = 150;
 
+    /** Najwięcej bajtów mapy witryny po rozpakowaniu z gzip. Czytamy z niej najwyżej kilka tysięcy adresów, więc 10 MB wystarcza. */
+    public const MAX_UNPACKED = 10 * 1024 * 1024;
+
     private const MAX_FILES = 4;
 
     /**
@@ -49,7 +52,8 @@ final class Sitemap
             }
             $body = (string) $r['body'];
             if (str_starts_with($body, "\x1f\x8b") && function_exists('gzdecode')) {
-                $body = (string) @gzdecode($body);
+                // Limit po rozpakowaniu: mapa „.xml.gz” do 3 MB nie może urosnąć do gigabajtów w pamięci („bomba gzip”).
+                $body = (string) @gzdecode($body, \App\Modules\Content\Sitemap::MAX_UNPACKED);
             }
             if (!preg_match_all('#<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)#i', $body, $m)) {
                 continue;

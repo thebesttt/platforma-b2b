@@ -15,7 +15,8 @@ use App\Modules\Inbound\Inbound;
  * Publiczna część widżetu zapytań: kod wklejany na stronę firmy i cztery adresy, z którymi rozmawia.
  *
  * Bez logowania i bez plików cookie. Zabezpieczenia:
- * - odpowiadamy tylko stronom wpisanym w ustawieniach widżetu (nagłówek Origin) i samemu panelowi (podgląd),
+ * - odpowiadamy tylko stronom wpisanym w ustawieniach widżetu (nagłówek Origin) i podglądowi w panelu,
+ *   który ma podpisany, krótko ważny token (sam Origin panelu nie wystarcza),
  * - limity zapytań na adres IP (zapisujemy skrót adresu, nie sam adres) i dzienny limit rozmów,
  * - treść zapytania najwyżej 16 KB, każde pole ma własny limit długości,
  * - do przeglądarki nie trafiają punkty ani progi oceny.
@@ -46,6 +47,12 @@ final class WidgetController
             'company' => $texts['company'],
             'theme' => Brand::theme($org) === 'perfectdata' ? 'dark' : 'light',
         ];
+        // Kod dla strony „Podgląd” w panelu niesie token podglądu, więc nie może trafić do wspólnej pamięci podręcznej.
+        $pv = $r->str('pv');
+        if ($pv !== '' && Inbound::previewValid($w, $pv)) {
+            $cfg['pv'] = $pv;
+            $js['Cache-Control'] = 'private, no-store';
+        }
         $code = (string) file_get_contents(APP_ROOT . '/public/assets/widget.js');
         $json = json_encode($cfg, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE);
         return new Response(str_replace('/*CFG*/null', (string) $json, $code), 200, $js);
@@ -99,7 +106,7 @@ final class WidgetController
             if (!$conv) {
                 return ['ok' => false, 'error' => 'Rozmowa wygasła. Odśwież stronę i zacznij od nowa.', 'code' => 404];
             }
-            $res = Inbound::lead($w, $conv, $in, $r->baseUrl());
+            $res = Inbound::lead($w, $conv, $in, $r->mailBaseUrl());
             // Numer zapytania i informacja o odrzuceniu automatu zostają na serwerze.
             return $res['ok'] ? ['ok' => true, 'thanks' => Inbound::texts($w)['thanks']] : $res;
         });
@@ -116,19 +123,22 @@ final class WidgetController
             return self::out(['ok' => false, 'error' => 'Ten formularz jest wyłączony.'], 404, null);
         }
         $origin = $r->header('Origin');
-        if (!Inbound::originAllowed($w, $origin, $r->baseUrl())) {
+        if (strlen($r->body()) > self::MAX_BODY) {
+            return self::out(['ok' => false, 'error' => 'Zapytanie jest za duże.'], 413, null);
+        }
+        $in = $r->json();
+        // Podgląd w panelu: strona panelu i ważny token podglądu z kodu widżetu wczytanego na tej stronie.
+        $host = Inbound::host($origin);
+        $preview = $host !== '' && $host === Inbound::host($r->baseUrl()) && Inbound::previewValid($w, self::text($in, 'pv', 64));
+        if (!$preview && !Inbound::originAllowed($w, $origin)) {
             // Bez nagłówka CORS przeglądarka i tak nie pokaże tej odpowiedzi obcej stronie.
             return self::out(['ok' => false, 'error' => 'Ta strona nie jest wpisana w ustawieniach widżetu.'], 403, null);
-        }
-        if (strlen($r->body()) > self::MAX_BODY) {
-            return self::out(['ok' => false, 'error' => 'Zapytanie jest za duże.'], 413, $origin);
         }
         if (Kv::hit('inbound:rl:' . $action . ':' . Inbound::ipHash($r->ip()), 3600) > self::RATE[$action]) {
             return self::out(['ok' => false, 'error' => 'Za dużo prób w krótkim czasie. Spróbuj ponownie za godzinę.'], 429, $origin);
         }
-        $preview = Inbound::host($origin) === Inbound::host($r->baseUrl());
         try {
-            $res = $fn($w, $r->json(), $preview);
+            $res = $fn($w, $in, $preview);
         } catch (\Throwable $e) {
             error_log('[widget] ' . $action . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());
             \App\Core\ErrorLog::record($e, $r);

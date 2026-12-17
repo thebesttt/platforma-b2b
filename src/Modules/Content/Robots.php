@@ -63,13 +63,23 @@ final class Robots
      * Czy bot o podanej nazwie może pobrać ścieżkę.
      * @return array{allowed: bool, line: ?int, rule: ?string, group: ?string}
      */
+    /** Ostatnio odczytane pliki robots.txt: audyt sprawdza kilkanaście botów i ścieżek w tym samym pliku. */
+    private static array $parsed = [];
+
     public static function check(string $txt, string $agent, string $path): array
     {
         $agent = strtolower($agent);
         $own = [];
         $star = [];
         $matched = false;
-        foreach (self::parse($txt) as $g) {
+        $key = hash('sha256', $txt);
+        if (!isset(self::$parsed[$key])) {
+            if (count(self::$parsed) >= 8) {
+                self::$parsed = [];
+            }
+            self::$parsed[$key] = self::parse($txt);
+        }
+        foreach (self::$parsed[$key] as $g) {
             foreach ($g['agents'] as $a) {
                 if ($a === '*') {
                     $star = array_merge($star, $g['rules']);
@@ -98,16 +108,44 @@ final class Robots
         return ['allowed' => $best['allow'], 'line' => $best['line'], 'rule' => ($best['allow'] ? 'Allow: ' : 'Disallow: ') . $best['path'], 'group' => $group];
     }
 
-    private static function matches(string $pattern, string $path): bool
+    /**
+     * Dopasowanie ścieżki do wzorca z robots.txt: „*” to dowolny ciąg znaków, „$” na końcu to koniec ścieżki.
+     * Zwykłe porównanie znak po znaku z zapamiętaniem ostatniej gwiazdki (czas najwyżej długość ścieżki razy długość wzorca).
+     * Wyrażenie regularne z wieloma „.*” i kotwicą „$” cofało się wykładniczo, a robots.txt pisze obca strona.
+     */
+    public static function matches(string $pattern, string $path): bool
     {
         $anchored = str_ends_with($pattern, '$');
         if ($anchored) {
             $pattern = substr($pattern, 0, -1);
+        } else {
+            // Bez „$” reguła obejmuje każdą ścieżkę, która zaczyna się od wzorca: jak gwiazdka na końcu.
+            $pattern .= '*';
         }
-        $re = '';
-        foreach (explode('*', $pattern) as $i => $part) {
-            $re .= ($i > 0 ? '.*' : '') . preg_quote($part, '#');
+        $pattern = (string) preg_replace('/\*+/', '*', $pattern);
+        $pl = strlen($pattern);
+        $sl = strlen($path);
+        $p = 0;
+        $s = 0;
+        $star = -1;
+        $mark = 0;
+        while ($s < $sl) {
+            if ($p < $pl && $pattern[$p] === '*') {
+                $star = $p++;
+                $mark = $s;
+            } elseif ($p < $pl && $pattern[$p] === $path[$s]) {
+                $p++;
+                $s++;
+            } elseif ($star !== -1) {
+                $p = $star + 1;
+                $s = ++$mark;
+            } else {
+                return false;
+            }
         }
-        return (bool) preg_match('#^' . $re . ($anchored ? '$' : '') . '#', $path);
+        while ($p < $pl && $pattern[$p] === '*') {
+            $p++;
+        }
+        return $p === $pl;
     }
 }

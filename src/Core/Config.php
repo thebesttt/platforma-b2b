@@ -62,6 +62,18 @@ final class Config
         self::$overrides[$key] = $value;
     }
 
+    /** Publiczny adres panelu z konfiguracji: APP_URL, a na Render adres usługi (RENDER_EXTERNAL_URL). Pusty, gdy nieustawiony. */
+    public static function appUrl(): string
+    {
+        return rtrim((string) (self::get('APP_URL') ?: self::get('RENDER_EXTERNAL_URL', '')), '/');
+    }
+
+    /** Czy aplikacja działa na Render (Render ustawia zmienną RENDER w każdej usłudze). */
+    public static function onRender(): bool
+    {
+        return (string) self::get('RENDER') !== '';
+    }
+
     public static function isDev(): bool
     {
         return in_array(self::get('APP_ENV'), ['dev', 'local', 'test'], true);

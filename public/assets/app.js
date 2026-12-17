@@ -135,6 +135,8 @@
         tries = 0;
         if (j.steps) paint(j.steps);
         if (j.done) { window.location.reload(); return; }
+        // Krok wykonuje teraz inna karta albo zadanie w tle: pytamy ponownie za chwilę.
+        if (j.busy) { window.setTimeout(next, 3000); return; }
         next();
       }).catch(function () {
         if (++tries <= 2) { window.setTimeout(next, 2000); return; }
@@ -165,6 +167,7 @@
       }).then(function (r) { return r.json(); }).then(function (j) {
         fails = 0;
         if (j.done) at++;
+        if (j.busy) { window.setTimeout(stepQueue, 3000); return; }
         stepQueue();
       }).catch(function () {
         if (++fails <= 2) { window.setTimeout(stepQueue, 2000); return; }

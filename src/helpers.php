@@ -278,3 +278,53 @@ function delta_html(int|float|null $now, int|float|null $was, bool $lowerIsBette
     $class = abs($diff) < 1e-9 ? 'flat' : ($good ? 'up' : 'down');
     return '<span class="delta ' . $class . '">' . $text . '</span>';
 }
+
+/**
+ * Komórka pliku CSV w cudzysłowie. Wartość, która zaczyna się od znaku formuły (także po spacjach) albo od tabulatora
+ * czy powrotu karetki, dostaje apostrof: arkusz nie wykona jej jako formuły (OWASP: CSV Injection).
+ */
+function csv_cell(mixed $v): string
+{
+    $v = (string) $v;
+    if (preg_match('/^(?:\s|\xC2\xA0)*[=+\-@]|^[\t\r]/', $v)) {
+        $v = "'" . $v;
+    }
+    return '"' . str_replace('"', '""', $v) . '"';
+}
+
+/**
+ * Tekst w starszym polskim kodowaniu (Windows-1250 albo ISO-8859-2) w UTF-8. mbstring nie zna Windows-1250
+ * (mb_convert_encoding rzuca wtedy błąd), a iconv nie zawsze jest dostępny, więc Windows-1250 zamieniamy własną tabelą.
+ */
+function legacy_to_utf8(string $s, string $from = 'Windows-1250'): string
+{
+    static $cp1250 = null;
+    if (strcasecmp($from, 'Windows-1250') !== 0) {
+        return in_array($from, mb_list_encodings(), true) ? (string) mb_convert_encoding($s, 'UTF-8', $from) : mb_scrub($s, 'UTF-8');
+    }
+    $cp1250 ??= [
+        "\x80" => "\u{20AC}", "\x81" => '', "\x82" => "\u{201A}", "\x83" => '', "\x84" => "\u{201E}", "\x85" => "\u{2026}",
+        "\x86" => "\u{2020}", "\x87" => "\u{2021}", "\x88" => '', "\x89" => "\u{2030}", "\x8A" => "\u{0160}", "\x8B" => "\u{2039}",
+        "\x8C" => "\u{015A}", "\x8D" => "\u{0164}", "\x8E" => "\u{017D}", "\x8F" => "\u{0179}", "\x90" => '', "\x91" => "\u{2018}",
+        "\x92" => "\u{2019}", "\x93" => "\u{201C}", "\x94" => "\u{201D}", "\x95" => "\u{2022}", "\x96" => "\u{2013}", "\x97" => "\u{2014}",
+        "\x98" => '', "\x99" => "\u{2122}", "\x9A" => "\u{0161}", "\x9B" => "\u{203A}", "\x9C" => "\u{015B}", "\x9D" => "\u{0165}",
+        "\x9E" => "\u{017E}", "\x9F" => "\u{017A}", "\xA0" => "\u{00A0}", "\xA1" => "\u{02C7}", "\xA2" => "\u{02D8}", "\xA3" => "\u{0141}",
+        "\xA4" => "\u{00A4}", "\xA5" => "\u{0104}", "\xA6" => "\u{00A6}", "\xA7" => "\u{00A7}", "\xA8" => "\u{00A8}", "\xA9" => "\u{00A9}",
+        "\xAA" => "\u{015E}", "\xAB" => "\u{00AB}", "\xAC" => "\u{00AC}", "\xAD" => "\u{00AD}", "\xAE" => "\u{00AE}", "\xAF" => "\u{017B}",
+        "\xB0" => "\u{00B0}", "\xB1" => "\u{00B1}", "\xB2" => "\u{02DB}", "\xB3" => "\u{0142}", "\xB4" => "\u{00B4}", "\xB5" => "\u{00B5}",
+        "\xB6" => "\u{00B6}", "\xB7" => "\u{00B7}", "\xB8" => "\u{00B8}", "\xB9" => "\u{0105}", "\xBA" => "\u{015F}", "\xBB" => "\u{00BB}",
+        "\xBC" => "\u{013D}", "\xBD" => "\u{02DD}", "\xBE" => "\u{013E}", "\xBF" => "\u{017C}", "\xC0" => "\u{0154}", "\xC1" => "\u{00C1}",
+        "\xC2" => "\u{00C2}", "\xC3" => "\u{0102}", "\xC4" => "\u{00C4}", "\xC5" => "\u{0139}", "\xC6" => "\u{0106}", "\xC7" => "\u{00C7}",
+        "\xC8" => "\u{010C}", "\xC9" => "\u{00C9}", "\xCA" => "\u{0118}", "\xCB" => "\u{00CB}", "\xCC" => "\u{011A}", "\xCD" => "\u{00CD}",
+        "\xCE" => "\u{00CE}", "\xCF" => "\u{010E}", "\xD0" => "\u{0110}", "\xD1" => "\u{0143}", "\xD2" => "\u{0147}", "\xD3" => "\u{00D3}",
+        "\xD4" => "\u{00D4}", "\xD5" => "\u{0150}", "\xD6" => "\u{00D6}", "\xD7" => "\u{00D7}", "\xD8" => "\u{0158}", "\xD9" => "\u{016E}",
+        "\xDA" => "\u{00DA}", "\xDB" => "\u{0170}", "\xDC" => "\u{00DC}", "\xDD" => "\u{00DD}", "\xDE" => "\u{0162}", "\xDF" => "\u{00DF}",
+        "\xE0" => "\u{0155}", "\xE1" => "\u{00E1}", "\xE2" => "\u{00E2}", "\xE3" => "\u{0103}", "\xE4" => "\u{00E4}", "\xE5" => "\u{013A}",
+        "\xE6" => "\u{0107}", "\xE7" => "\u{00E7}", "\xE8" => "\u{010D}", "\xE9" => "\u{00E9}", "\xEA" => "\u{0119}", "\xEB" => "\u{00EB}",
+        "\xEC" => "\u{011B}", "\xED" => "\u{00ED}", "\xEE" => "\u{00EE}", "\xEF" => "\u{010F}", "\xF0" => "\u{0111}", "\xF1" => "\u{0144}",
+        "\xF2" => "\u{0148}", "\xF3" => "\u{00F3}", "\xF4" => "\u{00F4}", "\xF5" => "\u{0151}", "\xF6" => "\u{00F6}", "\xF7" => "\u{00F7}",
+        "\xF8" => "\u{0159}", "\xF9" => "\u{016F}", "\xFA" => "\u{00FA}", "\xFB" => "\u{0171}", "\xFC" => "\u{00FC}", "\xFD" => "\u{00FD}",
+        "\xFE" => "\u{0163}", "\xFF" => "\u{02D9}",
+    ];
+    return strtr($s, $cp1250);
+}

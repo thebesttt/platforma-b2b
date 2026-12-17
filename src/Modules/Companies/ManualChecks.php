@@ -166,7 +166,8 @@ final class ManualChecks
 
     private static function date(string $s): ?string
     {
-        return preg_match('/^\d{4}-\d{2}-\d{2}$/', $s) && strtotime($s) !== false ? $s : null;
+        // checkdate odrzuca daty, których nie ma w kalendarzu (np. 2025-02-30): strtotime przyjmował je i przesuwał na marzec.
+        return preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $s, $m) && checkdate((int) $m[2], (int) $m[3], (int) $m[1]) ? $s : null;
     }
 
     /** Obserwowane firmy bez aktualnego sprawdzenia w KRZ (do przypomnienia na liście kontrahentów). */

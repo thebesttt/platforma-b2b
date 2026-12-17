@@ -142,6 +142,15 @@ final class Plans
         return $limit === null || !$org || self::usage((int) $org['id'])[$key] < $limit;
     }
 
+    /**
+     * Warunek SQL: rekordy firm, których administrator platformy nie zablokował. Zadania cykliczne i publiczne linki
+     * pomijają zablokowane firmy (dane zostają, ale nic nie działa w ich imieniu). $col: kolumna z identyfikatorem firmy.
+     */
+    public static function activeOrgs(string $col = 'org_id'): string
+    {
+        return $col . " NOT IN (SELECT id FROM organizations WHERE status = 'blocked')";
+    }
+
     /** Czy firma ma jeszcze przydział AI w tym miesiącu. $kind: ops albo chat. */
     public static function aiAllowed(int $orgId, string $kind): bool
     {
@@ -153,17 +162,46 @@ final class Plans
         return (int) Db::get()->val('SELECT calls FROM ai_usage WHERE org_id = ? AND month = ? AND kind = ?', [$orgId, self::month(), $kind === 'chat' ? 'chat' : 'ops']) < $limit;
     }
 
-    /** Dopisuje jedno użycie AI. Jedno zapytanie w bazie, żeby dwa równoczesne użycia się nie zgubiły. */
-    public static function aiRecord(int $orgId, string $kind, array $usage): void
+    /**
+     * Rezerwuje jedno użycie AI przed wywołaniem modelu. Licznik rośnie jednym zapytaniem i tylko wtedy, gdy jest miejsce
+     * w przydziale, więc seria równoległych zapytań nie przekroczy pakietu (sprawdzenie i zapis po odpowiedzi to umożliwiały).
+     * Zwraca miesiąc rezerwacji albo null, gdy przydział jest wyczerpany. Nieudane wywołanie oddaje rezerwację (aiRelease).
+     */
+    public static function aiReserve(int $orgId, string $kind): ?string
     {
         $kind = $kind === 'chat' ? 'chat' : 'ops';
+        $db = Db::get();
+        $month = self::month();
+        $limit = self::limit($db->one('SELECT id, plan FROM organizations WHERE id = ?', [$orgId]), $kind === 'chat' ? 'ai_chat' : 'ai_ops');
+        // Wiersz miesiąca musi istnieć, żeby warunkowe zwiększenie miało co zmienić.
+        $db->run(
+            'INSERT INTO ai_usage (org_id, month, kind, calls, input_tokens, output_tokens, updated_at) VALUES (?, ?, ?, 0, 0, 0, ?)
+             ON CONFLICT (org_id, month, kind) DO NOTHING',
+            [$orgId, $month, $kind, now_utc()]
+        );
+        $sql = 'UPDATE ai_usage SET calls = calls + 1, updated_at = ? WHERE org_id = ? AND month = ? AND kind = ?';
+        $args = [now_utc(), $orgId, $month, $kind];
+        if ($limit !== null) {
+            $sql .= ' AND calls < ?';
+            $args[] = $limit;
+        }
+        return $db->run($sql, $args)->rowCount() === 1 ? $month : null;
+    }
+
+    /** Oddaje rezerwację z aiReserve, gdy wywołanie modelu się nie udało (błąd usługi, przekroczony czas). */
+    public static function aiRelease(int $orgId, string $kind, string $month): void
+    {
+        Db::get()->run('UPDATE ai_usage SET calls = calls - 1 WHERE org_id = ? AND month = ? AND kind = ? AND calls > 0', [$orgId, $month, $kind === 'chat' ? 'chat' : 'ops']);
+    }
+
+    /** Dopisuje tokeny do użycia zarezerwowanego przez aiReserve (samo użycie jest już policzone). */
+    public static function aiRecord(int $orgId, string $kind, array $usage, ?string $month = null): void
+    {
         $in = (int) ($usage['input_tokens'] ?? 0) + (int) ($usage['cache_creation_input_tokens'] ?? 0) + (int) ($usage['cache_read_input_tokens'] ?? 0);
         $out = (int) ($usage['output_tokens'] ?? 0);
         Db::get()->run(
-            'INSERT INTO ai_usage (org_id, month, kind, calls, input_tokens, output_tokens, updated_at) VALUES (?, ?, ?, 1, ?, ?, ?)
-             ON CONFLICT (org_id, month, kind) DO UPDATE SET calls = ai_usage.calls + 1, input_tokens = ai_usage.input_tokens + excluded.input_tokens,
-                output_tokens = ai_usage.output_tokens + excluded.output_tokens, updated_at = excluded.updated_at',
-            [$orgId, self::month(), $kind, $in, $out, now_utc()]
+            'UPDATE ai_usage SET input_tokens = input_tokens + ?, output_tokens = output_tokens + ?, updated_at = ? WHERE org_id = ? AND month = ? AND kind = ?',
+            [$in, $out, now_utc(), $orgId, $month ?? self::month(), $kind === 'chat' ? 'chat' : 'ops']
         );
     }
 
@@ -171,7 +209,8 @@ final class Plans
     public static function aiLimitMessage(int $orgId): string
     {
         $org = Db::get()->one('SELECT id, plan FROM organizations WHERE id = ?', [$orgId]);
-        $next = date('d.m', strtotime(gmdate('Y-m-01', strtotime('+1 month'))));
+        // Pierwszy dzień następnego miesiąca. „+1 month” od 31 stycznia daje 3 marca, więc liczymy od pierwszego dnia miesiąca.
+        $next = (new \DateTimeImmutable('first day of next month'))->format('d.m');
         return 'Przydział AI w pakiecie ' . self::name($org) . ' na ten miesiąc jest wyczerpany (' . (int) self::limit($org, 'ai_ops') . ' użyć). Wersje bez AI działają dalej. '
             . 'Przydział odnowi się ' . $next . ', a większy jest w pakiecie Rozszerzonym.';
     }

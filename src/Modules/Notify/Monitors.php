@@ -480,7 +480,7 @@ final class Monitors
         $out = ['checked' => 0, 'fired' => 0, 'skipped' => 0, 'errors' => 0];
         $orgs = [];
         $http = 0;
-        foreach (Db::get()->all('SELECT * FROM monitors WHERE active = 1 ORDER BY checked_at IS NOT NULL, checked_at, id LIMIT 5000') as $m) {
+        foreach (Db::get()->all('SELECT * FROM monitors WHERE active = 1 AND ' . \App\Core\Plans::activeOrgs() . ' ORDER BY checked_at IS NOT NULL, checked_at, id LIMIT 5000') as $m) {
             $orgId = (int) $m['org_id'];
             $orgs[$orgId] ??= Db::get()->one('SELECT * FROM organizations WHERE id = ?', [$orgId]);
             $module = self::KINDS[$m['kind']][1] ?? null;

@@ -10,7 +10,7 @@
  *   php bin/console uokik:sync [lata]  - pobranie decyzji UOKiK o zatorach płatniczych
  *   php bin/console uokik:import pliki.html… - wgranie zapisanych stron listy decyzji (gdy rejestr blokuje serwer)
  *   php bin/console watchlist          - odświeżenie obserwowanych kontrahentów (alerty o zmianach)
- *   php bin/console daily              - wszystko powyżej (zadanie codzienne)
+ *   php bin/console daily [data|app]   - wszystko powyżej (zadanie codzienne); data: sam import, app: zadania z kluczami
  *   php bin/console user:create e-mail hasło "Nazwa firmy" [NIP]
  *   php bin/console content:audit adres "fraza" [rodzaj] - audyt treści jednej strony, wynik w konsoli, bez zapisu do bazy
  *   php bin/console demo:seed          - konto demonstracyjne z przykładowymi danymi (tylko środowisko dev/test)
@@ -71,7 +71,9 @@ try {
             $out(Companies::refreshWatched((int) ($argv[2] ?? 80)));
             break;
         case 'daily':
-            $res = App\Http\CronController::daily();
+            // php bin/console daily [data|app]: „data” to sam import z rejestrów (GitHub Actions z adresem bazy),
+            // „app” to zadania z kluczami aplikacji. Bez argumentu wszystko.
+            $res = App\Http\CronController::daily($argv[2] ?? 'all');
             $out($res);
             if (!empty($res['import']['errors'])) {
                 fwrite(STDERR, "Import zakończył się z błędami - szczegóły powyżej.\n");

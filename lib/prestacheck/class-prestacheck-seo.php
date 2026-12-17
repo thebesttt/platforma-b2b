@@ -66,12 +66,19 @@ class PrestaCheck_SEO {
 		if ( ! preg_match_all( '#<loc>\s*(?:<!\[CDATA\[)?\s*([^<\s\]]+)#i', (string) $xml, $m ) ) {
 			return null;
 		}
-		foreach ( $m[1] as $u ) {
+		// Adresy w XML mają encje („&amp;” w parametrach), więc przed pobraniem je odkodowujemy.
+		$urls = array_map(
+			static function ( $u ) {
+				return html_entity_decode( $u, ENT_QUOTES | ENT_XML1, 'UTF-8' );
+			},
+			$m[1]
+		);
+		foreach ( $urls as $u ) {
 			if ( preg_match( '/product|produkt/i', $u ) ) {
 				return $u;
 			}
 		}
-		return $m[1][0];
+		return $urls[0];
 	}
 
 	public static function product_from_sitemap( $xml, $base ) {
@@ -136,8 +143,26 @@ class PrestaCheck_SEO {
 	/** noindex w meta i w nagłówku X-Robots-Tag, robots.txt blokujący cały sklep. */
 	private function indexing( array $page, $robots ) {
 		$out  = array();
-		$meta = preg_match( '/<meta[^>]+name=["\'](?:robots|googlebot)["\'][^>]*content=["\'][^"\']*noindex/i', $page['body'] );
-		$hdr  = isset( $page['headers']['x-robots-tag'] ) && preg_match( '/noindex/i', implode( ' ', $page['headers']['x-robots-tag'] ) );
+		// Atrybuty znacznika meta w dowolnej kolejności (także content przed name).
+		$meta = false;
+		if ( preg_match_all( '/<meta\b[^>]*>/i', (string) $page['body'], $tags ) ) {
+			foreach ( $tags[0] as $tag ) {
+				if ( preg_match( '/\bname\s*=\s*["\']?(?:robots|googlebot)["\'\s\/>]/i', $tag ) && preg_match( '/\bcontent\s*=\s*["\'][^"\']*noindex/i', $tag ) ) {
+					$meta = true;
+					break;
+				}
+			}
+		}
+		// Nagłówek z nazwą innego bota („GPTBot: noindex”) nie dotyczy Google.
+		$hdr = false;
+		foreach ( isset( $page['headers']['x-robots-tag'] ) ? (array) $page['headers']['x-robots-tag'] : array() as $h ) {
+			if ( preg_match( '/^\s*([a-z0-9\-_]*bot[a-z0-9\-_]*)\s*:/i', (string) $h, $bm ) && 'googlebot' !== strtolower( $bm[1] ) ) {
+				continue;
+			}
+			if ( preg_match( '/noindex/i', (string) $h ) ) {
+				$hdr = true;
+			}
+		}
 		if ( $meta || $hdr ) {
 			$out[] = $this->f( 'noindex', 'critical', 'Strona główna jest ukryta przed Google (noindex)', ( $hdr ? 'Serwer wysyła nagłówek X-Robots-Tag: noindex' : 'Strona ma znacznik robots noindex' ) . ', czyli prosi wyszukiwarki, żeby nie pokazywały jej w wynikach. Często to pozostałość po wersji testowej.', 'Usunięcie noindex i zgłoszenie strony w Google Search Console.', 6 );
 		}
@@ -150,32 +175,97 @@ class PrestaCheck_SEO {
 		return $out;
 	}
 
+	/**
+	 * Czy robots.txt blokuje Googlebotowi cały sklep. Według RFC 9309: Googlebot słucha tylko grupy ze swoją nazwą,
+	 * a gdy jej nie ma, grupy „*”. W grupie wygrywa najdłuższa pasująca reguła, przy remisie Allow.
+	 * Sprawdzamy stronę główną i zwykłą podstronę: obie muszą być zablokowane.
+	 */
 	public static function robots_blocks_all( $txt ) {
-		$agents = array();
-		$block  = false;
-		$in     = false;
-		foreach ( preg_split( '/\r?\n/', (string) $txt ) as $line ) {
+		$groups     = array();
+		$cur        = null;
+		$last_agent = false;
+		foreach ( preg_split( '/\r\n|\r|\n/', (string) $txt ) as $line ) {
 			$line = trim( preg_replace( '/#.*$/', '', $line ) );
-			if ( '' === $line ) {
+			if ( '' === $line || false === strpos( $line, ':' ) ) {
 				continue;
 			}
-			if ( preg_match( '/^user-agent:\s*(.+)$/i', $line, $m ) ) {
-				if ( ! $in ) {
-					$agents = array();
+			list( $k, $v ) = array_map( 'trim', explode( ':', $line, 2 ) );
+			$k = strtolower( $k );
+			if ( 'user-agent' === $k ) {
+				if ( ! $last_agent || null === $cur ) {
+					$groups[] = array( 'agents' => array(), 'rules' => array() );
+					$cur      = count( $groups ) - 1;
 				}
-				$agents[] = strtolower( trim( $m[1] ) );
-				$in       = true;
+				$groups[ $cur ]['agents'][] = strtolower( $v );
+				$last_agent                 = true;
 				continue;
 			}
-			$in = false;
-			if ( preg_match( '/^disallow:\s*\/\s*$/i', $line ) && ( in_array( '*', $agents, true ) || in_array( 'googlebot', $agents, true ) ) ) {
-				$block = true;
+			$last_agent = false;
+			if ( null !== $cur && ( 'allow' === $k || 'disallow' === $k ) && '' !== $v ) {
+				$groups[ $cur ]['rules'][] = array( 'allow' => 'allow' === $k, 'path' => $v );
 			}
-			if ( preg_match( '/^allow:\s*\/\s*$/i', $line ) && ( in_array( '*', $agents, true ) || in_array( 'googlebot', $agents, true ) ) ) {
+		}
+		$own     = array();
+		$star    = array();
+		$has_own = false;
+		foreach ( $groups as $g ) {
+			foreach ( $g['agents'] as $a ) {
+				if ( 'googlebot' === $a ) {
+					$own     = array_merge( $own, $g['rules'] );
+					$has_own = true;
+				} elseif ( '*' === $a ) {
+					$star = array_merge( $star, $g['rules'] );
+				}
+			}
+		}
+		$rules = $has_own ? $own : $star;
+		foreach ( array( '/', '/przykladowa-strona' ) as $path ) {
+			$best = null;
+			foreach ( $rules as $r ) {
+				if ( ! self::robots_match( $r['path'], $path ) ) {
+					continue;
+				}
+				$len = strlen( $r['path'] );
+				if ( null === $best || $len > strlen( $best['path'] ) || ( strlen( $best['path'] ) === $len && $r['allow'] && ! $best['allow'] ) ) {
+					$best = $r;
+				}
+			}
+			if ( null === $best || $best['allow'] ) {
 				return false;
 			}
 		}
-		return $block;
+		return true;
+	}
+
+	/** Dopasowanie ścieżki do wzorca robots.txt („*” dowolny ciąg, „$” koniec), bez wyrażeń regularnych. */
+	private static function robots_match( $pattern, $path ) {
+		$anchored = '$' === substr( $pattern, -1 );
+		$pattern  = $anchored ? substr( $pattern, 0, -1 ) : $pattern . '*';
+		$pattern  = preg_replace( '/\*+/', '*', $pattern );
+		$pl       = strlen( $pattern );
+		$sl       = strlen( $path );
+		$p        = 0;
+		$s        = 0;
+		$star     = -1;
+		$mark     = 0;
+		while ( $s < $sl ) {
+			if ( $p < $pl && '*' === $pattern[ $p ] ) {
+				$star = $p++;
+				$mark = $s;
+			} elseif ( $p < $pl && $pattern[ $p ] === $path[ $s ] ) {
+				++$p;
+				++$s;
+			} elseif ( $star >= 0 ) {
+				$p = $star + 1;
+				$s = ++$mark;
+			} else {
+				return false;
+			}
+		}
+		while ( $p < $pl && '*' === $pattern[ $p ] ) {
+			++$p;
+		}
+		return $p === $pl;
 	}
 
 	/** Tytuł, opis, H1, canonical, hreflang na stronie głównej. */

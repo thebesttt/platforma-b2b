@@ -59,7 +59,11 @@ final class EuProjects
             return null;
         }
         $url = html_entity_decode($m[1], ENT_QUOTES);
-        return str_starts_with($url, 'http') ? $url : self::BASE_URL . '/' . ltrim($url, '/');
+        $url = str_starts_with($url, 'http') ? $url : self::BASE_URL . '/' . ltrim($url, '/');
+        // Plik pobieramy tylko z serwisu funduszy (także z jego poddomen), nawet gdyby strona wskazała inny adres.
+        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+        $own = (string) parse_url(self::BASE_URL, PHP_URL_HOST);
+        return str_starts_with(strtolower($url), 'https://') && ($host === $own || str_ends_with($host, '.' . $own)) ? $url : null;
     }
 
     /**

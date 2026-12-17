@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Content;
 
 use App\Core\Db;
+use App\Core\Kv;
 use App\Modules\Ai\Claude;
 
 /**
@@ -29,6 +30,8 @@ final class ContentAudit
         if (!preg_match('#^https?://#i', $url)) {
             $url = 'https://' . $url;
         }
+        // Domeny z polskimi literami i długie adresy z polskimi słowami w ścieżce: zapis ASCII, jak w przeglądarce.
+        $url = Fetcher::ascii($url);
         $host = Fetcher::host($url);
         if ($host === '' || !preg_match('/^[a-z0-9.\-]+\.[a-z]{2,}$/', $host) || !filter_var($url, FILTER_VALIDATE_URL)) {
             return ['ok' => false, 'error' => 'To nie wygląda na adres strony. Wpisz go tak, jak w przeglądarce.'];
@@ -187,17 +190,43 @@ final class ContentAudit
      * Wykonuje następny krok audytu.
      * @return array{done: bool, failed: bool, step: ?string, steps: array<string, string>, error?: string}
      */
+    /** Najdłuższy krok audytu (pobranie z przeglądarką, ocena AI z ponowieniami) mieści się w tym czasie (sekundy). */
+    private const STEP_LOCK = 900;
+
     public static function advance(int $orgId, int $auditId): array
     {
-        $db = Db::get();
         $a = self::audit($orgId, $auditId);
         if (!$a) {
             return ['done' => true, 'failed' => true, 'step' => null, 'steps' => [], 'error' => 'Nie ma takiego audytu.'];
         }
-        $steps = json_in($a['steps_json']);
         if (in_array($a['status'], ['done', 'failed'], true)) {
-            return ['done' => true, 'failed' => $a['status'] === 'failed', 'step' => null, 'steps' => $steps] + ($a['error'] ? ['error' => (string) $a['error']] : []);
+            return self::ended($a);
         }
+        // Jeden krok naraz: dwie otwarte karty albo karta i zadanie dzienne nie wykonują tego samego kroku dwa razy
+        // (podwójny koszt AI) i nie nadpisują sobie stanu. Druga strona dostaje „zajęte” i pyta ponownie za chwilę.
+        $lock = 'content-audit:' . $auditId;
+        if (!Kv::lock($lock, self::STEP_LOCK)) {
+            return ['done' => false, 'failed' => false, 'busy' => true, 'step' => null, 'steps' => json_in($a['steps_json'])];
+        }
+        try {
+            // Stan mógł się zmienić, zanim dostaliśmy blokadę.
+            $a = self::audit($orgId, $auditId) ?? $a;
+            return in_array($a['status'], ['done', 'failed'], true) ? self::ended($a) : self::step($orgId, $a);
+        } finally {
+            Kv::unlock($lock);
+        }
+    }
+
+    private static function ended(array $a): array
+    {
+        return ['done' => true, 'failed' => $a['status'] === 'failed', 'step' => null, 'steps' => json_in($a['steps_json'])] + ($a['error'] ? ['error' => (string) $a['error']] : []);
+    }
+
+    private static function step(int $orgId, array $a): array
+    {
+        $db = Db::get();
+        $auditId = (int) $a['id'];
+        $steps = json_in($a['steps_json']);
         $name = array_search('pending', $steps, true);
         if ($name === false) {
             $name = 'score';
@@ -227,8 +256,16 @@ final class ContentAudit
     /** Wszystkie pozostałe kroki naraz (zadanie cykliczne, konsola, testy, przeglądarka bez JavaScript). */
     public static function runAll(int $orgId, int $auditId): array
     {
+        $waitUntil = time() + 60;
         do {
             $r = self::advance($orgId, $auditId);
+            if (!empty($r['busy'])) {
+                // Krok wykonuje teraz ktoś inny (otwarta karta). Czekamy chwilę, a potem zostawiamy audyt tamtej stronie.
+                if (time() >= $waitUntil) {
+                    return $r;
+                }
+                usleep(500000);
+            }
         } while (!$r['done']);
         return $r;
     }
@@ -285,7 +322,7 @@ final class ContentAudit
     {
         $n = 0;
         $old = gmdate('Y-m-d H:i:s', time() - 600);
-        foreach (Db::get()->all("SELECT id, org_id FROM content_audits WHERE status IN ('queued', 'running') AND created_at < ? ORDER BY id LIMIT " . max(1, $limit), [$old]) as $a) {
+        foreach (Db::get()->all("SELECT id, org_id FROM content_audits WHERE status IN ('queued', 'running') AND created_at < ? AND " . \App\Core\Plans::activeOrgs() . " ORDER BY id LIMIT " . max(1, $limit), [$old]) as $a) {
             self::runAll((int) $a['org_id'], (int) $a['id']);
             $n++;
         }
@@ -321,7 +358,7 @@ final class ContentAudit
         if (!preg_match('/^[a-f0-9]{40}$/', $token)) {
             return null;
         }
-        $s = Db::get()->one('SELECT * FROM content_audit_shares WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ?', [hash('sha256', $token), now_utc()]);
+        $s = Db::get()->one('SELECT * FROM content_audit_shares WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ? AND ' . \App\Core\Plans::activeOrgs(), [hash('sha256', $token), now_utc()]);
         return $s ? self::target((int) $s['org_id'], (int) $s['target_id']) : null;
     }
 }

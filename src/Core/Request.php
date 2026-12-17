@@ -75,20 +75,34 @@ final class Request
         return (string) ($this->params[$key] ?? '');
     }
 
+    /**
+     * Adres odwiedzającego do limitów prób i dziennika.
+     *
+     * Render nie czyści nagłówka X-Forwarded-For, tylko dopisuje do niego adresy, więc jego pierwszą pozycję może zmyślić
+     * odwiedzający. Na Render bierzemy adres z True-Client-IP, który ustawia brzeg sieci Cloudflare przed Render (tak radzi
+     * wsparcie Render), a gdy go brak, z CF-Connecting-IP. Na innym hostingu wskaż nagłówek, który ustawia tamtejsze proxy
+     * (CLIENT_IP_HEADER), albo wpisz REMOTE_ADDR, gdy przed aplikacją nie ma proxy.
+     */
     public function ip(): string
     {
-        // Za proxy hostingu (Render) adres klienta jest pierwszy w X-Forwarded-For: ustawia go hosting, nie odwiedzający.
-        // Na innym hostingu wskaż nagłówek, który ustawia tamtejsze proxy (CLIENT_IP_HEADER, np. CF-Connecting-IP),
-        // albo wpisz REMOTE_ADDR, gdy przed aplikacją nie ma proxy. Inaczej limity prób dałoby się obejść zmyślonym nagłówkiem.
         $remote = (string) ($this->server['REMOTE_ADDR'] ?? '');
         $header = strtoupper(str_replace('-', '_', trim((string) Config::get('CLIENT_IP_HEADER'))));
         if ($header === 'REMOTE_ADDR') {
             return $remote;
         }
-        $raw = (string) ($this->server['HTTP_' . ($header !== '' ? $header : 'X_FORWARDED_FOR')] ?? '');
-        $ip = trim(explode(',', $raw)[0]);
-        // Wartość, która nie jest adresem IP, nie trafia do limitów ani do dziennika.
-        return $ip !== '' && filter_var($ip, FILTER_VALIDATE_IP) !== false ? $ip : $remote;
+        $headers = match (true) {
+            $header !== '' => [$header],
+            Config::onRender() => ['TRUE_CLIENT_IP', 'CF_CONNECTING_IP', 'X_FORWARDED_FOR'],
+            default => ['X_FORWARDED_FOR'],
+        };
+        foreach ($headers as $h) {
+            $ip = trim(explode(',', (string) ($this->server['HTTP_' . $h] ?? ''))[0]);
+            // Wartość, która nie jest adresem IP, nie trafia do limitów ani do dziennika.
+            if ($ip !== '' && filter_var($ip, FILTER_VALIDATE_IP) !== false) {
+                return $ip;
+            }
+        }
+        return $remote;
     }
 
     public function isHttps(): bool
@@ -100,11 +114,21 @@ final class Request
     public function baseUrl(): string
     {
         // APP_URL jest opcjonalny: na Render adres usługi jest w RENDER_EXTERNAL_URL, a w ostateczności bierzemy go z zapytania.
-        $configured = rtrim((string) (Config::get('APP_URL') ?: Config::get('RENDER_EXTERNAL_URL', '')), '/');
+        $configured = Config::appUrl();
         if ($configured !== '') {
             return $configured;
         }
         $host = preg_replace('/[^a-z0-9.:\-\[\]]/i', '', (string) ($this->server['HTTP_HOST'] ?? 'localhost'));
         return ($this->isHttps() ? 'https' : 'http') . '://' . $host;
+    }
+
+    /**
+     * Adres panelu do linków w wiadomościach wysyłanych na prośbę osoby niezalogowanej (nowe hasło, potwierdzenie zgody,
+     * powiadomienie o zapytaniu z widżetu). Nagłówek Host ustawia ten, kto wysyła zapytanie, więc poza pracą lokalną
+     * bierzemy adres wyłącznie z konfiguracji. Pusty, gdy adresu nie ustawiono: wtedy wiadomość idzie bez linku albo wcale.
+     */
+    public function mailBaseUrl(): string
+    {
+        return Config::appUrl() !== '' || Config::isDev() ? $this->baseUrl() : '';
     }
 }

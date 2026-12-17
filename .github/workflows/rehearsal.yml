@@ -32,7 +32,17 @@ jobs:
           coverage: none
       - name: Diagnostyka ogłoszeń
         if: inputs.notice != ''
-        run: for id in ${{ inputs.notice }}; do echo "##### $id"; php tests/live_notice.php "$id"; done
+        # Wartość z formularza idzie przez zmienną środowiskową, nie w treść skryptu: inaczej dało się dopisać polecenie powłoki.
+        env:
+          NOTICE_IDS: ${{ inputs.notice }}
+        run: |
+          for id in $NOTICE_IDS; do
+            case "$id" in
+              *[!A-Za-z0-9./_-]*) echo "Pomijam nieprawidłowy identyfikator: $id"; continue ;;
+            esac
+            echo "##### $id"
+            php tests/live_notice.php "$id"
+          done
       - name: Próba generalna
         if: inputs.notice == ''
         run: php tests/live_rehearsal.php

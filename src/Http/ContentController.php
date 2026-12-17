@@ -39,14 +39,18 @@ final class ContentController extends Controller
         ]);
     }
 
-    /** Podstrony z mapy witryny: wpisujesz frazę przy tych, które chcesz sprawdzić. */
+    /**
+     * Podstrony z mapy witryny: wpisujesz frazę przy tych, które chcesz sprawdzić.
+     * GET pokazuje formularz, a mapę pobiera dopiero POST (/audyt/tresc/mapa/pobierz): link ani obca strona nie uruchomią
+     * pobierania w imieniu zalogowanej osoby.
+     */
     public function sitemap(Request $r): Response
     {
         $org = $this->orgId();
         $site = mb_substr($r->str('url'), 0, 300);
         $res = null;
         $known = [];
-        if ($site !== '') {
+        if ($site !== '' && $r->method === 'POST') {
             if (Kv::hit('content-sitemap:' . $org . ':' . gmdate('YmdH'), 3600) > 20) {
                 $res = ['ok' => false, 'error' => 'Za dużo prób w tej godzinie. Spróbuj później.'];
             } else {
@@ -149,6 +153,12 @@ final class ContentController extends Controller
         $audit ??= $audits[0] ?? null;
         $checks = $audit ? ContentAudit::checks($org, (int) $audit['id']) : [];
         $failed = $this->db()->one("SELECT id, error, created_at FROM content_audits WHERE org_id = ? AND target_id = ? AND status = 'failed' ORDER BY id DESC LIMIT 1", [$org, (int) $target['id']]);
+        $newLink = null;
+        $shared = $_SESSION['share_link'] ?? null;
+        if (is_array($shared) && (int) ($shared['target'] ?? 0) === (int) $target['id']) {
+            unset($_SESSION['share_link']);
+            $newLink = $r->baseUrl() . '/r/' . $shared['token'];
+        }
         return $this->view('content/show', [
             'target' => $target, 'audits' => $audits, 'audit' => $audit, 'checks' => $checks, 'open' => $open,
             'openSteps' => $open ? json_in($open['steps_json']) : [],
@@ -158,7 +168,7 @@ final class ContentController extends Controller
             'questions' => ContentAudit::questions($target),
             'contact' => !empty($target['contact_id']) ? Outreach::contact($org, (int) $target['contact_id']) : null,
             'shares' => ContentAudit::shares($org, (int) $target['id']),
-            'newLink' => $r->str('link') !== '' && preg_match('/^[a-f0-9]{40}$/', $r->str('link')) ? $r->baseUrl() . '/r/' . $r->str('link') : null,
+            'newLink' => $newLink,
             'services' => self::services(),
             'title' => 'Audyt AI: ' . truncate((string) ($audit['title'] ?? $target['url']), 60),
         ]);
@@ -192,7 +202,7 @@ final class ContentController extends Controller
         foreach (Measure::STEPS as $k => $label) {
             $labels[] = ['key' => $k, 'label' => $label, 'state' => $res['steps'][$k] ?? 'pending'];
         }
-        return Response::json(['done' => $res['done'], 'failed' => $res['failed'], 'error' => $res['error'] ?? null, 'steps' => $labels]);
+        return Response::json(['done' => $res['done'], 'failed' => $res['failed'], 'busy' => !empty($res['busy']), 'error' => $res['error'] ?? null, 'steps' => $labels]);
     }
 
     /** Wszystkie pozostałe kroki w jednym zapytaniu: dla przeglądarki bez JavaScript. */
@@ -266,7 +276,9 @@ final class ContentController extends Controller
         }
         $token = ContentAudit::share($target, Auth::id());
         AuditLog::add('content.share', 'content_target', (int) $target['id'], [], $r->ip());
-        return $this->redirect('/audyt/tresc/' . $target['id'] . '?link=' . $token . '#link');
+        // Nowy link pokazujemy raz, z sesji. W adresie (?link=) trafiałby do historii przeglądarki i dzienników serwerów.
+        $_SESSION['share_link'] = ['target' => (int) $target['id'], 'token' => $token];
+        return $this->redirect('/audyt/tresc/' . $target['id'] . '#link');
     }
 
     public function delete(Request $r): Response

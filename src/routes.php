@@ -60,7 +60,7 @@ return static function (Router $r): void {
     $r->post('/wypisz/{token}', [OutreachController::class, 'unsubForm'], ['csrf' => false]);
 
     // Zadania cykliczne (wywołuje GitHub Actions lub cron hostingu z tokenem)
-    $r->get('/cron/run', [CronController::class, 'run']);
+    // Tylko POST z tokenem w nagłówku: GET zostawiałby token w logach proxy i hostingu, a zadanie zmienia dane.
     $r->post('/cron/run', [CronController::class, 'run'], ['csrf' => false]);
 
     // Widżet zapytań na stronie firmy: bez logowania, bez sesji i bez tokenu CSRF. Chroni go lista dozwolonych stron i limity.
@@ -224,6 +224,8 @@ return static function (Router $r): void {
     $r->post('/audyt/tresc', [ContentController::class, 'add'], $a);
     $r->get('/audyt/wytyczne', [ContentController::class, 'guidelines'], $a);
     $r->get('/audyt/tresc/mapa', [ContentController::class, 'sitemap'], $a);
+    // Pobranie mapy witryny łączy się z obcą stroną, więc idzie formularzem POST z tokenem CSRF, nie linkiem.
+    $r->post('/audyt/tresc/mapa/pobierz', [ContentController::class, 'sitemap'], $a);
     $r->post('/audyt/tresc/mapa', [ContentController::class, 'sitemapAdd'], $a);
     $r->post('/audyt/tresc/audyt/{id}/krok', [ContentController::class, 'step'], $a);
     $r->post('/audyt/tresc/audyt/{id}/dokoncz', [ContentController::class, 'finish'], $a);

@@ -91,9 +91,9 @@ Bez dostępu do sieci można pracować na zapisanych odpowiedziach API. Wtedy do
 
    Pozostałe ustawia się same. Opcjonalne (`PSI_KEY`, `TERMS_URL`, `PRIVACY_URL`, `APP_URL` przy własnej domenie) dodasz później.
 3. Załóż pierwsze konto. Rejestracja jest domyślnie zamknięta (`SIGNUP_OPEN=0`), a Render generuje kod zaproszenia `SIGNUP_CODE`. Odczytaj go w zakładce Environment i otwórz `/rejestracja?kod=<kod>`. Ten sam link wyślesz firmom z pilotażu. Otwartą rejestrację (`SIGNUP_OPEN=1`) włącz dopiero, gdy będą regulamin i polityka prywatności (`TERMS_URL`, `PRIVACY_URL`).
-4. Włącz codzienny import w GitHub: **Settings → Secrets and variables → Actions**. Wybierz jeden wariant:
-   - `DATABASE_URL`: zewnętrzny adres bazy z Render („External Database URL”). Import działa wtedy w GitHub Actions. Ten wariant jest zalecany.
-   - `APP_URL` i `CRON_TOKEN` (wartość z Render). Workflow wywoła wtedy `POST /cron/run` z nagłówkiem `X-Cron-Token`.
+4. Włącz codzienne zadania w GitHub: **Settings → Secrets and variables → Actions**.
+   - `APP_URL` (adres panelu, na start adres od Render) i `CRON_TOKEN` (wartość z Render). Workflow wywołuje `POST /cron/run` z nagłówkiem `X-Cron-Token`, a zadania wykonuje aplikacja, która ma wszystkie klucze (poczta, AI, Google). Ten wariant jest zalecany: ustawienia zostają w jednym miejscu, w Render.
+   - Opcjonalnie dodatkowo `DATABASE_URL` (zewnętrzny adres bazy z Render, „External Database URL”). Import z rejestrów działa wtedy w GitHub Actions bez limitu czasu hostingu (więcej wyników przetargów, plik z projektami UE), a resztę zadań nadal robi aplikacja (`task=app`). Sam `DATABASE_URL` bez `APP_URL` robi tylko import: bez kluczy aplikacji nie wyjdzie poranny przegląd ani alarm o źródłach.
    Nieudany import kończy zadanie błędem, a GitHub wysyła o tym e-mail.
 
 Bez zmiennej `DATABASE_URL` aplikacja na serwerze nie wystartuje. To celowe: zapis do pliku w kontenerze znikałby przy każdym wdrożeniu.
@@ -109,9 +109,9 @@ Darmowa baza PostgreSQL na Render wygasa po 30 dniach. Przed pierwszymi klientam
 | `APP_THEME` | `perfectdata` włącza wygląd PerfectData (plik `public/assets/theme-perfectdata.css`). Logo: plik `public/assets/brand/logo.svg` (albo `.png`, `.webp`). Bez pliku w nagłówku jest logo tekstowe. |
 | `RESEND_API_KEY`, `MAIL_FROM` | Wysyłka e-maili przez Resend. Bez nich panel działa, ale nie wysyła powiadomień ani linków do ustawienia hasła. Każda wiadomość, także nieudana, trafia do tabeli `outbox` i jest widoczna w Ustawieniach. Przy `APP_ENV=dev` wiadomości są tylko zapisywane. |
 | `CAMPAIGN_FROM` | Opcjonalny osobny nadawca kampanii e-mail (np. adres w subdomenie zweryfikowanej w Resend), żeby reputacja wysyłki kampanii nie wpływała na powiadomienia. Puste: `MAIL_FROM`. Nazwa nadawcy to zawsze nazwa firmy użytkownika. |
-| `APP_NAME`, `APP_URL` | Nazwa produktu i adres publiczny. `APP_URL` jest opcjonalny: na Render aplikacja bierze adres z `RENDER_EXTERNAL_URL`. Ustaw go przy własnej domenie. |
+| `APP_NAME`, `APP_URL` | Nazwa produktu i adres publiczny. `APP_URL` jest opcjonalny: na Render aplikacja bierze adres z `RENDER_EXTERNAL_URL`. Ustaw go przy własnej domenie. Na hostingu innym niż Render jest wymagany do linków w wiadomościach (nowe hasło, zgody, zapytania z widżetu): adresu z nagłówka `Host` panel do nich nie używa. |
 | `ANTHROPIC_API_KEY`, `AI_MODEL` | Claude API, domyślnie `claude-sonnet-5-5`. `AI_MAX_INPUT_CHARS` ogranicza długość dokumentacji wysyłanej do modelu (domyślnie 300 000 znaków). Dokumentacja idzie jako blok z pamięcią podręczną, więc kolejne pytania o ten sam przetarg są tańsze. Zużycie tokenów trafia do `audit_log` (`ai.call`). |
-| `CRON_TOKEN` | Token do `/cron/run`, przekazywany w nagłówku `X-Cron-Token`. |
+| `CRON_TOKEN` | Token do `POST /cron/run`, przekazywany w nagłówku `X-Cron-Token` (albo `Authorization: Bearer`). Token w adresie nie działa. |
 | `PSI_KEY` | Klucz Google PageSpeed Insights (szybkość w audycie technicznym i wskaźnik E1 audytu AI). Bez klucza Google mocno ogranicza liczbę zapytań. |
 | `CF_ACCOUNT_ID`, `CF_BROWSER_TOKEN` | Cloudflare Browser Run: strona po uruchomieniu skryptów przy ekranie 360 px (wskaźniki A6 i E2 audytu AI). Token API z uprawnieniem „Browser Rendering - Edit”. Bez nich te dwa wskaźniki mają stan „brak pomiaru”. |
 | `CEIDG_TOKEN` | Token hurtowni danych CEIDG (dane.biznes.gov.pl, API v3): wyszukiwanie jednoosobowych działalności po kodzie PKD, regionie i dacie założenia na liście potencjalnych klientów. Bezpłatny, na wniosek właściciela firmy. Bez tokenu panel pokazuje, jak go zdobyć. |
@@ -120,15 +120,15 @@ Darmowa baza PostgreSQL na Render wygasa po 30 dniach. Przed pierwszymi klientam
 | `SIGNUP_OPEN`, `SIGNUP_CODE` | `SIGNUP_OPEN=0` (domyślnie): konto tylko z linku `/rejestracja?kod=<SIGNUP_CODE>`. `SIGNUP_OPEN=1`: rejestracja otwarta. |
 | `TERMS_URL`, `PRIVACY_URL` | Adresy regulaminu i polityki prywatności, linkowane przy rejestracji. |
 | `UPLOAD_MAX_MB` | Limit rozmiaru dokumentu, domyślnie 15. |
-| `ADMIN_EMAILS` | E-maile administratorów platformy, rozdzielone przecinkami. Dają dostęp do ekranu Administracja (firmy, zaproszenia, pakiety, blokada) i do ręcznej aktualizacji decyzji UOKiK. Firma administratora nie ma limitów pakietu. |
+| `ADMIN_EMAILS` | E-maile administratorów platformy, rozdzielone przecinkami. Dają dostęp do ekranu Administracja (firmy, zaproszenia, pakiety, blokada) i do ręcznej aktualizacji decyzji UOKiK. Firma administratora nie ma limitów pakietu. Adresu z tej listy nie da się dodać do zespołu innej firmy ani zarejestrować bez kodu `SIGNUP_CODE`. |
 | `AI_MODEL_BASIC` | Tańszy model dla firm w pakiecie Podstawowym. Puste: ten sam co `AI_MODEL`. |
 | `SALES_EMAIL` | Adres, na który firmy piszą w sprawie zmiany pakietu. Pokazany w Ustawieniach firmy. |
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Klient OAuth z Google Cloud: każda firma łączy własne konto Google w zakładce Widoczność (tylko odczyt). Adres powrotu do wpisania w Google Cloud: `<adres panelu>/audyt/widocznosc/google/powrot`. Wymaga `APP_SECRET`. |
-| `CLIENT_IP_HEADER` | Nagłówek z adresem odwiedzającego na hostingu innym niż Render (np. `CF-Connecting-IP`), albo `REMOTE_ADDR`, gdy przed aplikacją nie ma proxy. Puste: `X-Forwarded-For`. |
+| `CLIENT_IP_HEADER` | Nagłówek z adresem odwiedzającego na hostingu innym niż Render (np. `CF-Connecting-IP`), albo `REMOTE_ADDR`, gdy przed aplikacją nie ma proxy. Puste: na Render `True-Client-IP` (ustawia go Cloudflare przed Render; `X-Forwarded-For` może zmyślić odwiedzający), gdzie indziej `X-Forwarded-For`. |
 
 ## Zadania cykliczne
 
-Komenda `php bin/console daily`, endpoint `/cron/run?task=daily` i workflow `.github/workflows/daily.yml` uruchamiają to samo zadanie:
+Komenda `php bin/console daily`, endpoint `POST /cron/run?task=daily` (token tylko w nagłówku) i workflow `.github/workflows/daily.yml` uruchamiają to samo zadanie. Składa się z dwóch części: import z rejestrów (punkty 1-7, `php bin/console daily data`), który nie potrzebuje kluczy aplikacji, i reszta (`task=app`), która ich potrzebuje. Dwa przebiegi naraz się nie nakładają: drugi kończy się od razu. Zadanie obejmuje:
 
 1. synchronizację decyzji UOKiK (raz w tygodniu),
 2. import ogłoszeń z BZP i TED od ostatniego importu,
@@ -170,14 +170,14 @@ Workflowy w GitHub Actions:
 - `live-api.yml` (codziennie): czy publiczne API nie zmieniły formatu. GitHub wysyła e-mail o nieudanym przebiegu.
 - Stan źródeł danych: po każdym zadaniu dziennym panel zapisuje liczby (ogłoszenia z BZP i TED, treść ogłoszeń o wyniku, odświeżone firmy, pobrania z Google, poczta) i ocenia je regułami. Gdy źródło przestaje działać, administratorzy z `ADMIN_EMAILS` dostają e-mail, drugi przy powrocie. Stan i historia: Administracja → Stan źródeł danych.
 - Dziennik błędów aplikacji: strony, widżet, zadania dzienne i błędy krytyczne trafiają do tabeli `app_errors` (ten sam błąd w tej samej godzinie to jeden wiersz z licznikiem, dane osobowe zamaskowane, 30 dni). Lista: Administracja → Błędy aplikacji. Błędy z ostatniej doby są też pozycją w stanie źródeł danych (od 10 to „nie działa” z e-mailem). Pełny opis błędu jest w logach Render.
-- `daily.yml`: codzienny import. Dwa przebiegi naraz się nie nakładają: ręczne uruchomienie czeka na koniec zaplanowanego.
+- `daily.yml`: codzienne zadania (opis sekretów wyżej, w kroku 4). Dwa przebiegi naraz się nie nakładają: ręczne uruchomienie czeka na koniec zaplanowanego, a aplikacja nie zaczyna drugiego przebiegu, dopóki trwa pierwszy.
 
 ## Ograniczenia, o których warto wiedzieć
 
 - **Raport miesięczny:** sumy miesiąca liczymy z danych dziennych Search Console, więc są dokładne dla miesiąca kalendarzowego. Tabele zapytań i stron pochodzą z ostatniego okresu w panelu (28 dni) i raport podaje ten okres.
 - **Alarm pomiaru** działa tylko przy połączonym Google Analytics (konto usługi albo własne konto Google firmy), bo potrzebuje danych z każdego dnia. Plik z eksportu ani wklejona tabela nie wystarczą.
 
-- **Limit API białej listy VAT:** 100 zapytań dziennie z jednego adresu, wspólnie dla wszystkich firm na platformie (po przekroczeniu blokada do północy). Panel liczy zapytania, każda firma ma 20 sprawdzeń dziennie, a ostatnie 10 zapytań zostaje dla nocnego odświeżania obserwowanych firm. Bez limitu sprawdza się rachunek w wyszukiwarce na podatki.gov.pl.
+- **Limit API białej listy VAT:** 100 zapytań dziennie z jednego adresu, wspólnie dla wszystkich firm na platformie (po przekroczeniu blokada do północy). Panel liczy zapytania, każda firma ma 20 sprawdzeń dziennie, a ostatnie 10 zapytań zostaje dla nocnego odświeżania obserwowanych firm. Z tej rezerwy nie korzystają też odświeżanie karty przyciskiem (liczy się do dziennego limitu sprawdzeń firmy) ani uzupełnianie zapytań z widżetu. Bez limitu sprawdza się rachunek w wyszukiwarce na podatki.gov.pl.
 
 - **Biała lista VAT** ma dzienny limit zapytań na adres serwera. Dlatego obserwowane firmy odświeżamy zapytaniami zbiorczymi (30 firm naraz), a jedna firma może sprawdzić 40 nowych kontrahentów dziennie.
 - **Firmy spoza wykazu VAT** (zwolnione z VAT, część jednostek publicznych) nie mają karty, bo nie mamy skąd pobrać danych. Rozwiązaniem będzie integracja z CEIDG.

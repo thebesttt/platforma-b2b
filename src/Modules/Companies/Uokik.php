@@ -51,10 +51,11 @@ final class Uokik
                 'summary' => $d['summary'] ?? null, 'url' => $d['url'] ?? null, 'nip' => $d['nip'] ?? null, 'created_at' => $now,
             ];
         }
+        // Dane z nowej listy uzupełniają zapisane decyzje (np. NIP, którego wcześniej nie było), ale puste pole niczego nie kasuje.
         foreach (array_chunk(array_values($unique), 200) as $chunk) {
-            Db::get()->upsertMany('uokik_decisions', $chunk, ['signature'], [], ['nip', 'created_at']);
+            Db::get()->upsertMany('uokik_decisions', $chunk, ['signature'], ['nip', 'decided_at', 'summary', 'url'], ['created_at']);
         }
-        return count($rows);
+        return count($unique);
     }
 
     /** Adres listy decyzji z danego roku (1 = najnowszy) - do pobrania w przeglądarce i wgrania ręcznego. */

@@ -19,7 +19,9 @@ use App\Modules\Tenders\Results;
 
 /**
  * Zadania cykliczne uruchamiane z zewnątrz (GitHub Actions co rano, cron hostingu):
- *   GET/POST /cron/run?task=daily  z nagłówkiem „X-Cron-Token: <CRON_TOKEN>” (albo „Authorization: Bearer …”, albo parametrem token).
+ *   POST /cron/run?task=daily  z nagłówkiem „X-Cron-Token: <CRON_TOKEN>” (albo „Authorization: Bearer …”).
+ *   task=app: tylko zadania z kluczami aplikacji, gdy import wykonało już GitHub Actions z adresem bazy.
+ * Token w adresie nie działa: adresy zapytań trafiają do logów hostingu i proxy.
  */
 final class CronController
 {
@@ -38,15 +40,22 @@ final class CronController
             'plans' => \App\Modules\Tenders\PlanImporter::run(),
             'uokik' => Uokik::sync(),
             'watchlist' => Companies::refreshWatched(),
+            self::DATA => self::daily(self::DATA),
+            self::APP => self::daily(self::APP),
             default => self::daily(),
         };
-        // Błędy importu zwracamy kodem 500, żeby zadanie w GitHub Actions było widoczne jako nieudane.
-        $errors = in_array($task, ['import', 'plans'], true) ? ($result['errors'] ?? []) : ($result['import']['errors'] ?? []);
+        // Błędy importu zwracamy kodem 500, żeby zadanie w GitHub Actions było widoczne jako nieudane. Część „aplikacja”
+        // ich nie powtarza: zgłosił je już krok importu.
+        $errors = match (true) {
+            in_array($task, ['import', 'plans'], true) => $result['errors'] ?? [],
+            $task === self::APP => [],
+            default => $result['import']['errors'] ?? [],
+        };
         return Response::json(['ok' => !$errors, 'task' => $task, 'result' => $result], $errors ? 500 : 200);
     }
 
     /**
-     * Token z nagłówka X-Cron-Token, z „Authorization: Bearer …” albo z parametru token.
+     * Token z nagłówka X-Cron-Token albo z „Authorization: Bearer …”.
      * Apache z mod_php nie przekazuje nagłówka Authorization do \$_SERVER, stąd kilka źródeł.
      */
     private static function sentToken(Request $r): string
@@ -63,11 +72,56 @@ final class CronController
                 }
             }
         }
-        return str_starts_with($auth, 'Bearer ') ? trim(substr($auth, 7)) : $r->str('token');
+        return str_starts_with($auth, 'Bearer ') ? trim(substr($auth, 7)) : '';
     }
 
-    /** Codzienny zestaw: decyzje UOKiK (raz w tygodniu), import przetargów, odświeżenie obserwowanych firm, zapytania ze strony, audyty treści, poranny przegląd e-mailem, sprzątanie. */
-    public static function daily(): array
+    /** Część „dane”: import z rejestrów publicznych. Nie potrzebuje kluczy aplikacji, więc może działać w GitHub Actions. */
+    public const DATA = 'data';
+
+    /** Część „aplikacja”: zadania z kluczami aplikacji (poczta, AI, Google, zaszyfrowane tokeny firm). Działa w aplikacji. */
+    public const APP = 'app';
+
+    /** Wynik części „dane” do podsumowania w części „aplikacja” (stan źródeł), ważny przez dobę. */
+    private const DATA_KEY = 'cron:data:last';
+
+    /**
+     * Codzienny zestaw: decyzje UOKiK (raz w tygodniu), import przetargów, odświeżenie obserwowanych firm, zapytania ze strony,
+     * audyty treści, poranny przegląd e-mailem, sprzątanie.
+     *
+     * $part: „all” (wszystko w jednym przebiegu), DATA (sam import, np. w GitHub Actions z adresem bazy) albo APP
+     * (reszta, w aplikacji, która ma klucze). Dwa przebiegi naraz się nie nakładają: drugi kończy się od razu.
+     */
+    public static function daily(string $part = 'all'): array
+    {
+        $part = in_array($part, [self::DATA, self::APP], true) ? $part : 'all';
+        if (!Kv::lock('cron:daily', 3 * 3600)) {
+            return ['skipped' => 'Poprzedni przebieg zadań dziennych jeszcze trwa.'];
+        }
+        try {
+            $out = $part === self::APP ? [] : self::dataTasks();
+            if ($part === self::DATA) {
+                Kv::set(self::DATA_KEY, ['at' => time(), 'out' => $out], 2 * 86400);
+            } else {
+                if ($part === self::APP) {
+                    // Liczby z importu wykonanego wcześniej w GitHub Actions trafiają do stanu źródeł razem z resztą.
+                    $data = Kv::get(self::DATA_KEY);
+                    if (is_array($data) && (int) ($data['at'] ?? 0) > time() - 20 * 3600) {
+                        $out = (array) ($data['out'] ?? []);
+                    }
+                }
+                $out += self::appTasks($out);
+            }
+            if ($part !== self::APP) {
+                self::cleanup();
+            }
+            return $out;
+        } finally {
+            Kv::unlock('cron:daily');
+        }
+    }
+
+    /** Import z rejestrów publicznych: UOKiK, przetargi, wyniki, plany, dotacje UE, obserwowane firmy. */
+    private static function dataTasks(): array
     {
         $out = [];
         $lastUokik = Kv::get('uokik:last_sync');
@@ -114,6 +168,17 @@ final class CronController
         } catch (\Throwable $e) {
             $out['watchlist'] = ['error' => $e->getMessage()];
         }
+        self::logErrors($out);
+        return $out;
+    }
+
+    /**
+     * Zadania z kluczami aplikacji. $data: wynik importu z tego samego dnia (do stanu źródeł).
+     * @return array<string, mixed>
+     */
+    private static function appTasks(array $data): array
+    {
+        $out = [];
         // Zapytania ze strony: sprawdzenie firmy i strony dla zapytań, których nikt jeszcze nie otworzył, oraz sprzątanie
         // rozmów bez zostawionego kontaktu (po 30 dniach).
         try {
@@ -164,6 +229,24 @@ final class CronController
             $out['digest'] = ['error' => $e->getMessage()];
         }
         // Zadania zakończone wyjątkiem trafiają do dziennika błędów (Administracja), a podsumowanie doby do stanu źródeł.
+        self::logErrors($out);
+        try {
+            $out['app_errors'] = \App\Core\ErrorLog::summary(24);
+        } catch (\Throwable $e) {
+            $out['app_errors'] = ['error' => $e->getMessage()];
+        }
+        // Stan źródeł danych: liczby z tego przebiegu (razem z importem), e-mail do administratorów, gdy źródło przestanie działać.
+        try {
+            $out['health'] = \App\Modules\Notify\SourceHealth::record($data + $out);
+        } catch (\Throwable $e) {
+            $out['health'] = ['error' => $e->getMessage()];
+        }
+        return $out;
+    }
+
+    /** Zadania zakończone wyjątkiem trafiają do dziennika błędów (Administracja). */
+    private static function logErrors(array $out): void
+    {
         foreach ($out as $task => $res) {
             // Rejestr UOKiK bywa niedostępny z serwerów poza Polską: to znane ograniczenie, nie błąd aplikacji.
             if ($task !== 'uokik' && is_array($res) && isset($res['error']) && is_string($res['error'])) {
@@ -171,17 +254,11 @@ final class CronController
                 \App\Core\ErrorLog::note('cron', $res['error'], 'zadanie dzienne: ' . $task, PHP_SAPI === 'cli' ? 'CLI' : 'POST', '/cron/run');
             }
         }
-        try {
-            $out['app_errors'] = \App\Core\ErrorLog::summary(24);
-        } catch (\Throwable $e) {
-            $out['app_errors'] = ['error' => $e->getMessage()];
-        }
-        // Stan źródeł danych: liczby z tego przebiegu, e-mail do administratorów, gdy źródło przestanie działać.
-        try {
-            $out['health'] = \App\Modules\Notify\SourceHealth::record($out);
-        } catch (\Throwable $e) {
-            $out['health'] = ['error' => $e->getMessage()];
-        }
+    }
+
+    /** Sprzątanie: wygasłe sesje i liczniki, stary dziennik błędów, ogłoszenia po terminie i stare wyniki. */
+    private static function cleanup(): void
+    {
         $db = Db::get();
         $db->run('DELETE FROM sessions WHERE expires_at < ?', [time()]);
         $db->run('DELETE FROM kv WHERE expires_at IS NOT NULL AND expires_at < ?', [time()]);
@@ -198,6 +275,5 @@ final class CronController
         );
         // Wyniki przetargów trzymamy 400 dni: tyle wystarcza na zestawienie zwycięzców z 12 miesięcy.
         $db->run('DELETE FROM tender_results WHERE published_at < ?', [gmdate('Y-m-d H:i:s', time() - Results::KEEP_DAYS * 86400)]);
-        return $out;
     }
 }

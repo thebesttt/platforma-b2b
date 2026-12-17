@@ -22,6 +22,7 @@ Na perfectdata.pl nic nie zostało zainstalowane. Kod trafi na stronę dopiero p
 - **Audyt techniczny:** działa od początku. Od 28.11.2026 część RODO rozróżnia skrypty śledzące czekające na zgodę i ładowane przed nią oraz pliki cookie śledzące zapisywane przez serwer.
 - **Monitory i powiadomienia:** reguły opisane jednym zdaniem sprawdzane codziennie, alarm pomiaru Google Analytics i raport miesięczny dla klienta agencji. Powiadomienia na pulpicie, w zakładce Monitory i w porannym przeglądzie.
 - **Przed uruchomieniem (1.12.2026):** stan źródeł danych z e-mailem do administratora, gdy źródło przestanie działać, codzienny test kontraktu z API i lista „Pierwsze kroki” na pulpicie nowej firmy (odhaczana z danych, tylko z włączonych modułów). Plan uruchomienia krok po kroku jest w dokumencie „Uruchomienie panelu PerfectData na żywo”. Decyzje z 1.12.2026: na start adres od Render i bez wysyłki e-maili, płatne plany Render (usługa Starter i baza, razem ok. 13 USD miesięcznie), kroki 1-5 i 8 (Google i widżet później). Około 8.12.2026 przejście na `panel.perfectdata.pl` i pocztę przez Resend z subdomeną `send.perfectdata.pl` (DNS perfectdata.pl jest w Cloudflare). Termin startu do ustalenia.
+- **Poprawki po audycie bezpieczeństwa (17.12.2026):** sprawdziliśmy w kodzie wszystkie znaleziska z zewnętrznego raportu (2 krytyczne, 7 wysokich, 9 średnich, 6 drobnych i 10 grup błędów) i poprawiliśmy wszystkie poza dwoma, które są celowe. Szczegóły w części „Poprawki po audycie bezpieczeństwa”.
 - **Odporność na błędy (8.12.2026):** dziennik błędów aplikacji w Administracji i w stanie źródeł danych (z maskowaniem adresów e-mail, numerów i tokenów), ponowienie zapytania do AI przy przeciążeniu, limit czasu w widżecie, blokada podwójnego wysłania każdego formularza, jawna kompresja odpowiedzi, blokada dwóch równoczesnych importów i test obciążenia w CI (zalogowani użytkownicy i widżet naraz). Przegląd listy z 20 punktów (limity, błędy, wydajność, kopie) jest w części „Co zostało sprawdzone”.
 - **Platforma dla wielu firm:** pakiety Podstawowy i Rozszerzony z miesięcznym przydziałem AI, ekran administratora (firmy, zaproszenia, blokada, limity), logowanie dwuetapowe, eksport i usunięcie danych firmy, własne połączenia każdej firmy w Widoczności.
 - **Nabory dotacji:** wyszukiwarka naborów (AI szuka w internecie i podaje źródła) oraz przycisk, który pisze cały wniosek.
@@ -353,7 +354,7 @@ Reklamy Google i Meta czekają na zgody platform. Wnioski warto złożyć już t
 
 Kroki dla codziennych zadań (import przetargów, poranny przegląd, dokańczanie audytów):
 
-10. W GitHubie dodaj sekret `DATABASE_URL` (zewnętrzny adres bazy) albo `APP_URL` i `CRON_TOKEN`.
+10. W GitHubie dodaj sekrety `APP_URL` (adres panelu) i `CRON_TOKEN` (wartość z Render). Opcjonalnie dodatkowo `DATABASE_URL` (zewnętrzny adres bazy): wtedy import z rejestrów działa w GitHub Actions bez limitu czasu hostingu, a resztę zadań robi aplikacja.
 11. Uruchom ręcznie workflow „Codzienny import” i sprawdź, czy przetargi pojawiły się w aplikacji.
 
 ## Etap 1. Panel PerfectData i zapytania ze strony
@@ -526,6 +527,32 @@ Potrzebne przed etapem 4:
   - opinii o kampaniach e-mail: wysyłka przez panel do odbiorców ze zgodą (platforma jako pośrednik), stopka i wypisanie oraz wykorzystanie listy projektów UE i planów zamówień do kontaktu.
 
 ## Co zostało sprawdzone
+
+### Poprawki po audycie bezpieczeństwa (17.12.2026)
+
+Zewnętrzny raport z audytu kodu (34 znaleziska). Każde sprawdziliśmy w kodzie, zanim cokolwiek zmieniliśmy.
+
+- **Krytyczne:**
+  - skaner stron składa adres od nowa przed każdym połączeniem: „HTTPS://” wielkimi literami nie omija już przypięcia adresu IP, połączenie idzie tylko po IPv4, porty tylko 80 i 443, bez danych logowania w adresie, nagłówki do 64 KB. Te same sprawdzenia przy przekierowaniach, mapach witryn z robots.txt i w indeksie map (tylko ta sama witryna). Zablokowane też adresy multicast,
+  - obraz Docker ma katalog `resources` (bez niego Audyt AI dawał błąd 500 na serwerze) i rozszerzenie `intl` (polskie domeny z ogonkami).
+- **Wysokie:**
+  - dziennik wysyłki nie przechowuje linków z tokenami (nowe hasło, zaproszenia, wypisanie, raporty), a eksport danych firmy nie zawiera wiadomości z linkami do konta. Migracja zamaskowała wiadomości zapisane wcześniej,
+  - adresu administratora platformy (`ADMIN_EMAILS`) nie da się dodać do zespołu innej firmy ani zarejestrować bez kodu,
+  - próba generalna w GitHub Actions nie wstawia identyfikatora z formularza do treści skryptu,
+  - podgląd widżetu w panelu działa z podpisanym tokenem ważnym 2 godziny. Sam nagłówek Origin panelu nie omija już listy stron ani dziennego limitu rozmów,
+  - na Render adres odwiedzającego pochodzi z `True-Client-IP` (ustawia go Cloudflare), bo pierwszy adres w `X-Forwarded-For` może zmyślić odwiedzający,
+  - liczniki limitów i przydział AI rezerwujemy jednym zapytaniem przed wywołaniem modelu, a nieudane wywołanie oddaje rezerwację. Seria równoległych pytań nie przekroczy już limitu rozmowy, widżetu ani pakietu,
+  - nowe hasło: najwyżej 3 wiadomości na godzinę na jeden adres. Strona zgody: najwyżej 3 potwierdzenia na dobę na jeden adres, 10 zgłoszeń na dobę na firmę z listy i 200 na firmę użytkownika ze stron z listów. Poza Render link w wiadomości bierze adres tylko z `APP_URL`, nigdy z nagłówka `Host`,
+  - limity rozpakowywania map witryn w gzip (10 MB), tekstu z PDF (8 MB, 30 s na plik i 90 s na całe wgranie) i dokumentu DOCX (20 MB, liczone przy odczycie, a nie z nagłówka archiwum). Format pliku SWZ rozpoznajemy po treści. Pobranie mapy witryny w Audycie AI idzie formularzem POST.
+- **Średnie:** limit 10 prób na 15 minut przy zmianie hasła, włączaniu i wyłączaniu logowania dwuetapowego i usuwaniu firmy; powrót po zapisie tylko na stronę panelu; wygląd raportów zmienia właściciel konta; zablokowana firma znika z zadań dziennych i publicznych linków (wypisanie działa dalej); robots.txt i wyszukiwanie liczb bez wykładniczego cofania wyrażeń; czat dostaje rozmowę jako osobne wypowiedzi, a tekst badanej strony nie może zamknąć bloku danych; odświeżenie kontrahenta liczy się do dziennego limitu i nie sięga po rezerwę wykazu VAT; formularz widżetu nie przywraca zgody osobie wypisanej; nowy link raportu pokazujemy raz z sesji, a nie w adresie; token Google zapisujemy zaszyfrowany; ręczne sprawdzenie monitora ma limit 30 na godzinę.
+- **Drobne:** pliki CSV chronione przed formułami także po spacjach i tabulatorze, kalendarz `.ics` bez znaku powrotu karetki z nazwy zamawiającego, raport `/r/` bez sesji, linki w planach zamówień tylko http(s), plik z projektami UE tylko z serwisu funduszy.
+- **Błędy funkcjonalne:** zadanie dzienne w dwóch częściach (import w GitHub Actions z adresem bazy, reszta w aplikacji z kluczami) i bez dwóch przebiegów naraz; baza wiedzy czatu pobiera podaną podstronę i strony w Windows-1250; eksport zawiera treść ofert i wniosków; kapitał z KRS ze spacjami („1 000 000,00”); termin miesięczny do wpisu w BIG według art. 112 k.c. (31 stycznia daje 28 lutego) i dni po terminie przy zmianie czasu; link monitora „strona nie działa” w porannym przeglądzie; firmy bez daty odświeżenia na początku kolejki także w PostgreSQL; uzupełnianie decyzji UOKiK o NIP; jeden krok audytu treści naraz; nietypowe dane strukturalne i daty spoza kalendarza; nagłówek `X-Robots-Tag` dla jednego bota; robots.txt w audycie technicznym według RFC 9309; kilka bloków JSON w odpowiedzi modelu; adresy z „..” w parametrach.
+- **Znalezione przy okazji:** mbstring nie zna kodowania Windows-1250, więc plik `.txt` z SWZ albo plik z Search Console w tym kodowaniu kończył się błędem. Panel ma teraz własną tabelę znaków.
+- **Bez zmian, celowo:**
+  - szczegóły wrażliwych znalezisk audytu technicznego (np. odsłonięty katalog `.git`) nie pokazują się nawet zalogowanej osobie. Audyt można uruchomić dla dowolnej strony, także cudzej, więc dokładne ścieżki dostaje tylko właściciel strony po weryfikacji,
+  - zgoda z ogólnej strony zgody (kod QR) jest ważna od razu, bez potwierdzenia linkiem z e-maila. To decyzja numer 8 z listy decyzji. Doszły limity wysyłki potwierdzeń, ale samo potwierdzanie adresu zostaje do decyzji właściciela.
+- **255 testów** na SQLite i PostgreSQL 16 (27 nowych, po jednym na znalezisko albo grupę). Test dymny kontenera sprawdza też, że publiczne strony dla klientów nie ustawiają plików cookie, a lista stron obejmuje Audyt AI i wytyczne.
+- **Zostaje po stronie właściciela:** w GitHub ustaw sekrety `APP_URL` i `CRON_TOKEN` (zalecane). Sam `DATABASE_URL` robi teraz tylko import, bez porannego przeglądu i alarmów.
 
 ### Odporność na błędy: przegląd listy z 20 punktów (8.12.2026)
 

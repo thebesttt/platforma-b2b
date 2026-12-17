@@ -103,13 +103,7 @@ final class VatChecks
     public static function csv(int $orgId, array $company): string
     {
         $rows = Db::get()->all('SELECT v.*, u.name AS user_name FROM vat_checks v LEFT JOIN users u ON u.id = v.created_by WHERE v.org_id = ? AND v.company_id = ? ORDER BY v.id', [$orgId, (int) $company['id']]);
-        $cell = static function ($v): string {
-            $v = (string) $v;
-            if ($v !== '' && str_contains('=+-@', $v[0])) {
-                $v = "'" . $v;
-            }
-            return '"' . str_replace('"', '""', $v) . '"';
-        };
+        $cell = 'csv_cell';
         $out = "\xEF\xBB\xBF" . implode(';', array_map($cell, ['Kontrahent', 'NIP', 'Co sprawdzono', 'Rachunek', 'Kwota', 'Na dzień', 'Wynik', 'Klucz zapytania MF', 'Czas zapytania MF', 'Kto sprawdził'])) . "\r\n";
         foreach ($rows as $r) {
             $out .= implode(';', array_map($cell, [

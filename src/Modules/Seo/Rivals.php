@@ -68,7 +68,8 @@ final class Rivals
                 continue;
             }
             if (str_starts_with($body, "\x1f\x8b")) {
-                $body = (string) @gzdecode($body);
+                // Limit po rozpakowaniu: mapa „.xml.gz” do 3 MB nie może urosnąć do gigabajtów w pamięci („bomba gzip”).
+                $body = (string) @gzdecode($body, \App\Modules\Content\Sitemap::MAX_UNPACKED);
             }
             $isIndex = stripos($body, '<sitemapindex') !== false;
             if (!preg_match_all('#<(url|sitemap)\b[^>]*>(.*?)</\1>#is', $body, $blocks, PREG_SET_ORDER)) {

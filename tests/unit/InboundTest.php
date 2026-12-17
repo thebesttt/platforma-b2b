@@ -171,7 +171,12 @@ return [
         eq(403, widget_post($path, [], null)->status, 'bez nagłówka Origin');
         eq(403, widget_post($path, [], 'https://perfectdata.pl.zla.example')->status, 'domena tylko podobna');
         eq(200, widget_post($path, [], 'https://www.perfectdata.pl')->status, 'www to ta sama strona');
-        eq(200, widget_post($path, [], 'https://panel.example')->status, 'podgląd w panelu');
+        eq(403, widget_post($path, [], 'https://panel.example')->status, 'sam nagłówek Origin panelu nie wystarcza');
+        eq(403, widget_post($path, ['pv' => 'zmyslony.token'], 'https://panel.example')->status, 'zmyślony token podglądu');
+        eq(403, widget_post($path, ['pv' => Inbound::previewToken($w, time() - 2 * Inbound::PREVIEW_TTL)], 'https://panel.example')->status, 'wygasły token podglądu');
+        eq(403, widget_post($path, ['pv' => Inbound::previewToken($w)], 'https://zla-strona.example')->status, 'token podglądu działa tylko na stronie panelu');
+        eq(200, widget_post($path, ['pv' => Inbound::previewToken($w)], 'https://panel.example')->status, 'podgląd w panelu z tokenem');
+        eq(1, (int) Db::get()->val('SELECT preview FROM inbound_conversations ORDER BY id DESC LIMIT 1'), 'rozmowa z podglądu jest oznaczona');
         eq(0, (int) Db::get()->val('SELECT COALESCE(SUM(views), 0) FROM inbound_stats') - 1, 'podgląd nie liczy się do wyników');
         eq(404, widget_post('/w/0000000000000000/start', [])->status);
         eq(404, widget_post('/w/' . $w['public_id'] . "'--/start", [])->status);
@@ -188,6 +193,14 @@ return [
         contains('"base":"https://panel.example"', $r->body);
         ok(!str_contains($r->body, '/*CFG*/null'), 'ustawienia wstawione');
         ok(!str_contains($r->body, 'Powyżej 5000') && !str_contains($r->body, 'phone_points'), 'zasad oceny nie ma w kodzie');
+        ok(!str_contains($r->body, '"pv"'), 'kod dla stron klientów nie ma tokenu podglądu');
+        contains('public', $r->headers['Cache-Control']);
+        $pv = Inbound::previewToken($w);
+        $prev = App\Core\App::handle(new Request('GET', '/w/' . $w['public_id'] . '.js', ['pv' => $pv], [], [], ['HTTP_HOST' => 'panel.example', 'HTTPS' => 'on']));
+        contains('"pv":"' . $pv . '"', $prev->body);
+        eq('private, no-store', $prev->headers['Cache-Control'], 'kod z tokenem podglądu nie trafia do wspólnej pamięci podręcznej');
+        $fake = App\Core\App::handle(new Request('GET', '/w/' . $w['public_id'] . '.js', ['pv' => '9999999999.' . str_repeat('a', 32)], [], [], ['HTTP_HOST' => 'panel.example', 'HTTPS' => 'on']));
+        ok(!str_contains($fake->body, '"pv"'), 'zmyślony token nie trafia do kodu');
         eq(404, App\Core\App::handle(new Request('GET', '/w/nie-ma.js', [], [], [], ['HTTP_HOST' => 'panel.example']))->status);
         Db::get()->update('inbound_widgets', ['active' => 0], 'id = ?', [(int) $w['id']]);
         $off = App\Core\App::handle(new Request('GET', '/w/' . $w['public_id'] . '.js', [], [], [], ['HTTP_HOST' => 'panel.example']));
@@ -234,7 +247,8 @@ return [
         widget_post('/w/' . $w['public_id'] . '/start', [], 'https://perfectdata.pl', '198.51.100.1');
         widget_post('/w/' . $w['public_id'] . '/start', [], 'https://perfectdata.pl', '198.51.100.2');
         eq(429, widget_post('/w/' . $w['public_id'] . '/start', [], 'https://perfectdata.pl', '198.51.100.3')->status, 'czwarta rozmowa dnia przy limicie 3');
-        eq(200, widget_post('/w/' . $w['public_id'] . '/start', [], 'https://panel.example', '198.51.100.4')->status, 'podgląd w panelu działa mimo limitu');
+        eq(403, widget_post('/w/' . $w['public_id'] . '/start', [], 'https://panel.example', '198.51.100.4')->status, 'Origin panelu bez tokenu nie omija limitu');
+        eq(200, widget_post('/w/' . $w['public_id'] . '/start', ['pv' => Inbound::previewToken($w)], 'https://panel.example', '198.51.100.4')->status, 'podgląd w panelu działa mimo limitu');
     },
     'Widżet: czat odpowiada z bazy wiedzy, pilnuje limitów i nie dostaje poleceń od odwiedzającego' => function () {
         [$org, , $w] = make_widget();
@@ -422,7 +436,8 @@ return [
         eq(303, $add->status);
         eq(0, (int) Db::get()->val('SELECT COUNT(*) FROM inbound_knowledge'), 'adres wewnętrzny nie trafia do bazy wiedzy');
         $p = http('GET', '/zapytania/podglad');
-        contains('<script async src="/w/' . $w['public_id'] . '.js"></script>', $p->body);
+        ok(preg_match('~<script async src="/w/' . $w['public_id'] . '\.js\?pv=(\d{10}\.[a-f0-9]{32})"></script>~', $p->body, $m) === 1, 'podgląd wczytuje widżet z tokenem podglądu');
+        ok(Inbound::previewValid($w, $m[1]));
         contains('data-pd-widget', http('GET', '/zapytania/podglad', [], ['tryb' => 'w-tresci'])->body);
     },
     'Sprzątanie: rozmowy bez kontaktu znikają po 30 dniach, zapytania zostają' => function () {

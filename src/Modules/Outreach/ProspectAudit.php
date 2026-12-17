@@ -102,7 +102,7 @@ final class ProspectAudit
             return null;
         }
         $db = Db::get();
-        $row = $db->one('SELECT a.*, o.name AS org_name FROM site_audits a JOIN organizations o ON o.id = a.org_id WHERE a.share_token = ?', [$token]);
+        $row = $db->one("SELECT a.*, o.name AS org_name FROM site_audits a JOIN organizations o ON o.id = a.org_id WHERE a.share_token = ? AND o.status <> 'blocked'", [$token]);
         if (!$row) {
             return null;
         }

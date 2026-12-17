@@ -32,7 +32,7 @@ final class ReportController extends Controller
         return $this->view('seo/reports', [
             'site' => $site, 'tab' => 'raporty', 'sites' => Sites::all($this->orgId()), 'reports' => MonthlyReport::forSite($this->orgId(), (int) $site['id']),
             'months' => $months, 'default' => MonthlyReport::previousMonth(), 'brand' => MonthlyReport::brand(Auth::org()),
-            'title' => 'Raporty miesięczne: ' . $site['host'],
+            'canBrand' => Auth::isOwner(), 'title' => 'Raporty miesięczne: ' . $site['host'],
         ]);
     }
 
@@ -52,6 +52,10 @@ final class ReportController extends Controller
     {
         if (!($site = Sites::find($this->orgId(), (int) $r->param('id')))) {
             return $this->notFound('Nie ma takiej witryny');
+        }
+        // Wygląd dotyczy wszystkich raportów firmy, tak jak wygląd panelu w Ustawieniach: zmienia go właściciel konta.
+        if (!Auth::isOwner()) {
+            return $this->redirect('/audyt/widocznosc/' . (int) $site['id'] . '/raporty#wyglad', 'Wygląd raportów zmienia właściciel konta.', 'error');
         }
         $errors = MonthlyReport::saveBrand($this->orgId(), ['color' => $r->str('color'), 'footer' => $r->str('footer'), 'remove_logo' => $r->str('usun_logo') === '1'], $r->files['logo'] ?? null);
         return $this->redirect('/audyt/widocznosc/' . (int) $site['id'] . '/raporty#wyglad', $errors ? implode(' ', $errors) : 'Wygląd raportów zapisany. Dotyczy wszystkich raportów firmy.', $errors ? 'error' : 'success');

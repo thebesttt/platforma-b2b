@@ -23,11 +23,11 @@ final class Digest
         if (!Mailer::enabled()) {
             return ['orgs' => 0, 'sent' => 0, 'skipped' => 'Wysyłka e-maili nie jest skonfigurowana.'];
         }
-        $baseUrl = rtrim($baseUrl ?? (string) (Config::get('APP_URL') ?: Config::get('RENDER_EXTERNAL_URL', '')), '/');
+        $baseUrl = rtrim($baseUrl ?? Config::appUrl(), '/');
         $db = Db::get();
         $orgs = 0;
         $sent = 0;
-        foreach ($db->all('SELECT id, name, settings_json FROM organizations ORDER BY id') as $org) {
+        foreach ($db->all("SELECT id, name, settings_json FROM organizations WHERE status <> 'blocked' ORDER BY id") as $org) {
             if ((Brand::settings($org)['digest'] ?? true) === false) {
                 continue;
             }
@@ -206,7 +206,9 @@ final class Digest
                     $lines[] = '  ' . truncate((string) $x['detail'], 260);
                 }
                 if ((string) $x['url'] !== '') {
-                    $lines[] = '  ' . $baseUrl . $x['url'];
+                    // Monitor „strona nie działa” zapisuje pełny adres strony klienta: tylko adresy panelu (od „/”) dostają domenę.
+                    $u = (string) $x['url'];
+                    $lines[] = '  ' . (str_starts_with($u, '/') && !str_starts_with($u, '//') ? $baseUrl . $u : safe_url($u));
                 }
             }
             $lines[] = '';

@@ -32,6 +32,11 @@ return [
             default => $json(['type' => 'error', 'error' => ['type' => 'authentication_error', 'message' => 'invalid x-api-key']], 401),
         };
     },
+    // Mapy witryn w gzip: „bomba” rozpakowuje się do ponad 10 MB (limit), mała mapa działa normalnie.
+    '#^GET https://bomba-gzip\.example/sitemap\.xml\n#' => static fn (): array => ['status' => 200, 'body' => (string) gzencode('<?xml version="1.0"?><urlset>'
+        . str_repeat('<url><loc>https://bomba-gzip.example/a</loc></url>', 230000) . '</urlset>')],
+    '#^GET https://maly-gzip\.example/sitemap\.xml\n#' => static fn (): array => ['status' => 200, 'body' => (string) gzencode('<?xml version="1.0"?>'
+        . '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://maly-gzip.example/oferta</loc></url></urlset>')],
     // Audyt treści: strona przykładowa, jej robots.txt, strona kontaktowa i odpowiedzi dla botów.
     '#^GET https://sklep-przykladowy\.example/robots\.txt\n#' => $page($robots),
     '#^GET http://' . $article . '\n#' => $page('', 301, ['location' => [SITE_URL]]),

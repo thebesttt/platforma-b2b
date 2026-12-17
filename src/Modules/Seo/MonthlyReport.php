@@ -77,14 +77,22 @@ final class MonthlyReport
             $next['logo'] = null;
         }
         if ($file && (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
-            $bytes = (string) file_get_contents((string) $file['tmp_name']);
-            $type = self::imageType($bytes);
-            if ($type === null) {
-                $errors[] = 'Logo musi być plikiem PNG, JPEG, WebP albo SVG.';
-            } elseif (strlen($bytes) > self::LOGO_MAX) {
+            $tmp = (string) ($file['tmp_name'] ?? '');
+            // Rozmiar sprawdzamy przed odczytem (plik do 16 MB nie trafia do pamięci), a odczyt jest i tak ograniczony.
+            if ($tmp === '' || !is_file($tmp) || (PHP_SAPI !== 'cli' && !is_uploaded_file($tmp))) {
+                $errors[] = 'Nie udało się odczytać pliku. Wybierz logo jeszcze raz.';
+            } elseif ((int) ($file['size'] ?? 0) > self::LOGO_MAX || (int) filesize($tmp) > self::LOGO_MAX) {
                 $errors[] = 'Logo może mieć najwyżej 200 KB.';
             } else {
-                $next['logo'] = 'data:image/' . $type . ';base64,' . base64_encode($bytes);
+                $bytes = (string) file_get_contents($tmp, false, null, 0, self::LOGO_MAX + 1);
+                $type = self::imageType($bytes);
+                if ($type === null) {
+                    $errors[] = 'Logo musi być plikiem PNG, JPEG, WebP albo SVG.';
+                } elseif (strlen($bytes) > self::LOGO_MAX) {
+                    $errors[] = 'Logo może mieć najwyżej 200 KB.';
+                } else {
+                    $next['logo'] = 'data:image/' . $type . ';base64,' . base64_encode($bytes);
+                }
             }
         }
         if (!$errors) {
@@ -280,7 +288,8 @@ final class MonthlyReport
         if (!preg_match('/^[a-f0-9]{40}$/', $token)) {
             return null;
         }
-        return Db::get()->one('SELECT * FROM seo_reports WHERE token = ?', [$token]);
+        // Raport zablokowanej firmy nie otwiera się z linku (dane zostają w panelu).
+        return Db::get()->one('SELECT * FROM seo_reports WHERE token = ? AND ' . \App\Core\Plans::activeOrgs(), [$token]);
     }
 
     public static function share(array $report): string
@@ -309,7 +318,7 @@ final class MonthlyReport
         [$from, $to] = self::range($month);
         $db = Db::get();
         $rows = $db->all(
-            "SELECT s.* FROM seo_sites s WHERE NOT EXISTS (SELECT 1 FROM seo_reports r WHERE r.site_id = s.id AND r.month = ?)
+            "SELECT s.* FROM seo_sites s WHERE " . \App\Core\Plans::activeOrgs('s.org_id') . " AND NOT EXISTS (SELECT 1 FROM seo_reports r WHERE r.site_id = s.id AND r.month = ?)
                AND (SELECT COUNT(*) FROM seo_stats x WHERE x.site_id = s.id AND x.source = 'gsc' AND x.dim = 'date' AND x.period_start >= ? AND x.period_start <= ?) >= ?
              ORDER BY s.id LIMIT 100",
             [$month, $from, $to, self::AUTO_MIN_DAYS]

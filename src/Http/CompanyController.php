@@ -176,8 +176,20 @@ final class CompanyController extends Controller
     {
         $nip = Nip::clean($r->param('nip'));
         $c = Companies::byNip($nip);
-        if ($c && $c['refreshed_at'] && strtotime($c['refreshed_at'] . ' UTC') > time() - 3600) {
+        // Odświeżyć można tylko kartę, która już jest w panelu. Nową firmę sprawdza się wyszukiwarką (z dziennym limitem).
+        if (!$c) {
+            return $this->notFound('Nie ma takiej firmy');
+        }
+        if ($c['refreshed_at'] && strtotime($c['refreshed_at'] . ' UTC') > time() - 3600) {
             return $this->redirect('/kontrahenci/' . $nip, 'Dane pobraliśmy mniej niż godzinę temu. Rejestry aktualizują się raz na dobę.', 'info');
+        }
+        // Wykaz VAT ma jeden dzienny limit zapytań na cały panel: odświeżanie liczy się do limitu sprawdzeń firmy
+        // i zostawia rezerwę na pierwsze sprawdzenia nowych kontrahentów.
+        if (Kv::hit('lookup:' . $this->orgId() . ':' . gmdate('Ymd'), 86400) > self::DAILY_LOOKUPS) {
+            return $this->redirect('/kontrahenci/' . $nip, 'Osiągnięto dzienny limit ' . self::DAILY_LOOKUPS . ' sprawdzeń firm. Spróbuj jutro.', 'error');
+        }
+        if (Registries::whiteListLeft() <= VatChecks::RESERVE) {
+            return $this->redirect('/kontrahenci/' . $nip, 'Dzienny limit zapytań do wykazu VAT jest prawie wyczerpany. Odświeżysz dane jutro, a obecne zostają na karcie.', 'error');
         }
         $res = Companies::lookup($nip, true);
         if (!$res['ok']) {

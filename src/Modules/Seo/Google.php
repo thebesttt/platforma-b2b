@@ -97,6 +97,9 @@ final class Google
         return ['client_email' => (string) $j['client_email'], 'private_key' => (string) $j['private_key']];
     }
 
+    /** @var array<string, array{0: string, 1: int}> tokeny dostępu w pamięci procesu: [token, ważny do] */
+    private static array $tokens = [];
+
     /** @return array{ok: bool, token?: string, error?: string} */
     public static function token(): array
     {
@@ -104,8 +107,15 @@ final class Google
         if (!$acc) {
             return ['ok' => false, 'error' => 'Brak klucza konta usługi Google (zmienna GOOGLE_SERVICE_ACCOUNT) albo klucz ma zły format.'];
         }
+        // Token dostępu na godzinę trzymamy zaszyfrowany (jak tokeny firm w GoogleOAuth), a bez APP_SECRET tylko w pamięci
+        // procesu: w bazie jawny token pozwalałby czytać dane Search Console każdemu, kto ma kopię bazy.
         $cacheKey = 'google:token:' . sha1($acc['client_email']);
-        $cached = Kv::get($cacheKey);
+        // W pamięci procesu token jest przypisany do konkretnego klucza: po wymianie klucza konta pobieramy nowy.
+        $memo = $cacheKey . ':' . sha1($acc['private_key']);
+        if (isset(self::$tokens[$memo]) && self::$tokens[$memo][1] > time()) {
+            return ['ok' => true, 'token' => self::$tokens[$memo][0]];
+        }
+        $cached = \App\Core\Secret::ready() ? \App\Core\Secret::decrypt((string) (Kv::get($cacheKey) ?? '')) : null;
         if (is_string($cached) && $cached !== '') {
             return ['ok' => true, 'token' => $cached];
         }
@@ -121,7 +131,11 @@ final class Google
             $why = is_array($j) ? (string) ($j['error_description'] ?? $j['error'] ?? '') : '';
             return ['ok' => false, 'error' => 'Google odrzucił klucz konta usługi' . ($why !== '' ? ' (' . mb_substr($why, 0, 160) . ')' : '') . '. Sprawdź, czy klucz nie został usunięty w Google Cloud.'];
         }
-        Kv::set($cacheKey, (string) $j['access_token'], max(60, (int) ($j['expires_in'] ?? 3600) - 120));
+        $ttl = max(60, (int) ($j['expires_in'] ?? 3600) - 120);
+        self::$tokens[$memo] = [(string) $j['access_token'], time() + $ttl];
+        if (\App\Core\Secret::ready()) {
+            Kv::set($cacheKey, \App\Core\Secret::encrypt((string) $j['access_token']), $ttl);
+        }
         return ['ok' => true, 'token' => (string) $j['access_token']];
     }
 

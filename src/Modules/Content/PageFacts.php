@@ -47,7 +47,16 @@ final class PageFacts
             $robots[] = (string) $n->nodeValue;
         }
         foreach ((array) ($headers['x-robots-tag'] ?? []) as $h) {
-            $robots[] = (string) preg_replace('/^\s*[a-z0-9\-_]+bot[a-z0-9\-_]*\s*:/i', '', (string) $h);
+            $h = (string) $h;
+            // Nagłówek z nazwą bota („GPTBot: noindex”) dotyczy tylko tego bota. Liczą się te dla Google i Binga,
+            // tak jak przy znacznikach meta. Wcześniej każdy prefiks był zdejmowany i strona wyglądała na wyłączoną z indeksu.
+            if (preg_match('/^\s*([a-z0-9\-_]*bot[a-z0-9\-_]*)\s*:/i', $h, $m)) {
+                if (!in_array(strtolower($m[1]), ['googlebot', 'bingbot'], true)) {
+                    continue;
+                }
+                $h = substr($h, strlen($m[0]));
+            }
+            $robots[] = $h;
         }
         $f['robots'] = array_values(array_unique(array_filter(array_map(static fn ($d) => strtolower(trim($d)), explode(',', implode(',', $robots))))));
 
@@ -338,11 +347,24 @@ final class PageFacts
         }
         $types = [];
         foreach ($items as $it) {
-            foreach ((array) $it['@type'] as $t) {
-                $types[] = (string) $t;
-            }
+            array_push($types, ...$it['@type']);
         }
         return ['blocks' => $blocks, 'errors' => $errors, 'items' => array_slice($items, 0, 40), 'types' => array_values(array_unique($types))];
+    }
+
+    /** @return string[] typy JSON-LD z wartości dowolnego kształtu (napis, lista, lista zagnieżdżona) */
+    private static function types(mixed $t, int $depth = 0): array
+    {
+        if (is_string($t)) {
+            return trim($t) !== '' ? [trim($t)] : [];
+        }
+        $out = [];
+        if (is_array($t) && $depth < 3) {
+            foreach ($t as $x) {
+                array_push($out, ...self::types($x, $depth + 1));
+            }
+        }
+        return array_values(array_unique($out));
     }
 
     private static function collect(array $node, array &$items, int $depth): void
@@ -362,7 +384,12 @@ final class PageFacts
             self::collect($node['@graph'], $items, $depth + 1);
         }
         if (isset($node['@type'])) {
-            $items[] = $node;
+            // Typ zawsze jako płaska lista napisów: strony bywają z „@type” zagnieżdżonym w tablicy albo jako obiekt,
+            // a dalsze sprawdzenia porównują typy jak napisy (inaczej błąd „Array to string conversion”).
+            $node['@type'] = self::types($node['@type']);
+            if ($node['@type']) {
+                $items[] = $node;
+            }
         }
         // Obiekty zagnieżdżone (autor, wydawca, oferta) też zbieramy, żeby dało się je znaleźć po typie.
         foreach (['author', 'publisher', 'offers', 'mainEntity', 'mainEntityOfPage', 'isPartOf', 'about'] as $k) {
@@ -448,7 +475,9 @@ final class PageFacts
     {
         $out = [];
         foreach ($x->query('//time[@datetime]') ?: [] as $t) {
-            if (!self::skipped($t) && preg_match('/^(20\d{2})-(\d{2})-(\d{2})/', trim($t->getAttribute('datetime')), $m) && trim($t->textContent) !== '') {
+            // Data z atrybutu tylko wtedy, gdy istnieje w kalendarzu („2025-99-99” pomijamy, jak w tekście strony).
+            if (!self::skipped($t) && preg_match('/^(20\d{2})-(\d{2})-(\d{2})/', trim($t->getAttribute('datetime')), $m) && checkdate((int) $m[2], (int) $m[3], (int) $m[1])
+                && trim($t->textContent) !== '') {
                 $out[] = "$m[1]-$m[2]-$m[3]";
             }
         }

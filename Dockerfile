@@ -1,10 +1,11 @@
 # Platforma B2B - obraz dla Render.com (działa też na każdym hostingu z Dockerem).
 FROM php:8.3-apache
 
-# pdo_pgsql (PostgreSQL), zip (eksport .docx, odczyt .docx), poppler-utils (tekst z PDF - pdftotext).
+# pdo_pgsql (PostgreSQL), zip (eksport .docx, odczyt .docx), intl (polskie domeny z ogonkami: idn_to_ascii),
+# poppler-utils (tekst z PDF - pdftotext).
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libpq-dev libzip-dev poppler-utils \
- && docker-php-ext-install pdo_pgsql zip \
+ && apt-get install -y --no-install-recommends libpq-dev libzip-dev libicu-dev poppler-utils \
+ && docker-php-ext-install pdo_pgsql zip intl \
  && rm -rf /var/lib/apt/lists/*
 
 RUN { \
@@ -50,6 +51,7 @@ COPY bin ./bin
 COPY lib ./lib
 COPY migrations ./migrations
 COPY public ./public
+COPY resources ./resources
 COPY src ./src
 COPY views ./views
 COPY docker-entrypoint.sh /usr/local/bin/platforma-entrypoint

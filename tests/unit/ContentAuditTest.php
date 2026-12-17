@@ -483,9 +483,10 @@ return [
         eq(0, (int) Db::get()->val('SELECT COUNT(*) FROM content_audit_shares'), 'bez gotowego audytu nie ma linku');
         ContentAudit::runAll($org, ContentAudit::start($t, $uid));
         $r = http('POST', '/audyt/tresc/' . $id . '/link');
-        ok((bool) preg_match('/\?link=([a-f0-9]{40})#link$/', $r->headers['Location'], $m));
+        eq('/audyt/tresc/' . $id . '#link', $r->headers['Location'], 'token nie trafia do adresu');
+        ok((bool) preg_match('~/r/([a-f0-9]{40})~', http('GET', '/audyt/tresc/' . $id)->body, $m), 'nowy link widać po przekierowaniu');
         ok(!str_contains((string) Db::get()->val('SELECT token_hash FROM content_audit_shares'), $m[1]), 'w bazie jest skrót tokenu');
-        contains('/r/' . $m[1], http('GET', '/audyt/tresc/' . $id, [], ['link' => $m[1]])->body);
+        ok(!str_contains(http('GET', '/audyt/tresc/' . $id)->body, '/r/' . $m[1]), 'pełny link pokazujemy tylko raz');
         Auth::logout();
         $pub = http('GET', '/r/' . $m[1]);
         eq(200, $pub->status);
@@ -567,7 +568,10 @@ return [
         login_as($uid);
         ContentAudit::addTarget($org, $uid, SITE_URL, CA_PHRASE, 'article');
         eq(200, http('GET', '/audyt/tresc/mapa')->status);
-        $list = http('GET', '/audyt/tresc/mapa', [], ['url' => 'sklep-przykladowy.example']);
+        $viaLink = http('GET', '/audyt/tresc/mapa', [], ['url' => 'sklep-przykladowy.example']);
+        ok(!str_contains($viaLink->body, 'z mapy witryny</h2>'), 'sam link nie pobiera mapy witryny');
+        contains('value="sklep-przykladowy.example"', $viaLink->body, 'adres z linku trafia do formularza');
+        $list = http('POST', '/audyt/tresc/mapa/pobierz', ['url' => 'sklep-przykladowy.example']);
         eq(200, $list->status);
         contains('4 strony z mapy witryny', $list->body, 'bez obrazka i bez adresu z obcej witryny');
         contains('już na liście', $list->body);
@@ -575,8 +579,8 @@ return [
         ok(!str_contains($list->body, 'obca-witryna') && !str_contains($list->body, 'ekspres.jpg'));
         contains('<option value="product" selected>', $list->body, 'rodzaj strony odgadnięty z adresu');
         eq(['home', 'article', 'product', 'other'], array_map([App\Modules\Content\Sitemap::class, 'guessType'], ['https://a.pl/', 'https://a.pl/blog/wpis', 'https://a.pl/produkt/x', 'https://a.pl/oferta']));
-        contains('Nie znaleźliśmy mapy witryny', http('GET', '/audyt/tresc/mapa', [], ['url' => 'zly-przyklad.example'])->body);
-        contains('Podaj adres witryny', http('GET', '/audyt/tresc/mapa', [], ['url' => 'to nie adres'])->body);
+        contains('Nie znaleźliśmy mapy witryny', http('POST', '/audyt/tresc/mapa/pobierz', ['url' => 'zly-przyklad.example'])->body);
+        contains('Podaj adres witryny', http('POST', '/audyt/tresc/mapa/pobierz', ['url' => 'to nie adres'])->body);
 
         $none = http('POST', '/audyt/tresc/mapa', ['u' => ['https://sklep-przykladowy.example/'], 'p' => [''], 't' => ['home']]);
         eq(1, (int) Db::get()->val('SELECT COUNT(*) FROM content_targets'), 'strona bez frazy nie jest dodawana');

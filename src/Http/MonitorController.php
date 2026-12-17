@@ -104,6 +104,10 @@ final class MonitorController extends Controller
         if (!$m) {
             return $this->notFound('Nie ma takiego monitora');
         }
+        // Ręczne sprawdzenie łączy się z obcą stroną (monitor „strona nie działa”): najwyżej 30 razy na godzinę w firmie.
+        if (\App\Core\Kv::hit('monitor-check:' . $this->orgId(), 3600) > 30) {
+            return $this->redirect('/monitory', 'Za dużo ręcznych sprawdzeń w tej godzinie. Monitory i tak sprawdzamy codziennie.', 'error');
+        }
         $res = Monitors::run($m);
         return $this->redirect('/monitory', ($res['hit'] ? 'Warunek spełniony. ' : (!empty($res['na']) ? 'Nie da się teraz ocenić. ' : 'Warunek niespełniony. ')) . $res['detail'], $res['hit'] ? 'error' : 'success');
     }

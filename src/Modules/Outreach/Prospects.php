@@ -494,7 +494,7 @@ final class Prospects
     public static function enrichPending(?int $orgId = null, int $limit = 10): array
     {
         $db = Db::get();
-        $where = 'enriched_at IS NULL AND nip IS NOT NULL' . ($orgId ? ' AND org_id = ' . (int) $orgId : '');
+        $where = 'enriched_at IS NULL AND nip IS NOT NULL AND ' . \App\Core\Plans::activeOrgs() . ($orgId ? ' AND org_id = ' . (int) $orgId : '');
         $rows = $db->all("SELECT * FROM prospects WHERE $where ORDER BY id LIMIT " . max(1, min(30, $limit)));
         $done = 0;
         if ($rows) {
@@ -1302,10 +1302,7 @@ final class Prospects
     public static function addressesCsv(array $rows): string
     {
         // Wartość zaczynająca się od znaku formuły dostaje apostrof, żeby arkusz nie potraktował jej jak polecenia.
-        $cell = static function (string $v): string {
-            $v = preg_match('/^[=+\-@\t\r]/', $v) ? "'" . $v : $v;
-            return '"' . str_replace('"', '""', $v) . '"';
-        };
+        $cell = 'csv_cell';
         $lines = [implode(';', array_map($cell, ['Firma', 'Ulica i numer', 'Kod pocztowy', 'Miejscowość']))];
         foreach ($rows as $row) {
             $a = self::addressParts($row['address']);

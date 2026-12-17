@@ -172,14 +172,16 @@ return [
         App\Core\Config::set('ADMIN_EMAILS', '');
     },
     'Zadania cykliczne: token wymagany' => function () {
-        eq(401, http('GET', '/cron/run', [], ['token' => 'zly'])->status);
+        // Tylko POST z tokenem w nagłówku: GET nie istnieje, token w adresie nie działa (trafiałby do logów).
+        eq(405, http('GET', '/cron/run', [], ['token' => 'test-cron-token'])->status);
+        eq(401, App\Core\App::handle(new App\Core\Request('POST', '/cron/run', ['task' => 'watchlist', 'token' => 'test-cron-token'], [], [], []))->status, 'token w adresie');
         $with = static fn (array $server) => App\Core\App::handle(new App\Core\Request('POST', '/cron/run', ['task' => 'watchlist'], [], [], $server))->status;
         eq(200, $with(['HTTP_X_CRON_TOKEN' => 'test-cron-token']), 'nagłówek X-Cron-Token');
         eq(200, $with(['HTTP_AUTHORIZATION' => 'Bearer test-cron-token']), 'nagłówek Authorization');
         eq(200, $with(['REDIRECT_HTTP_AUTHORIZATION' => 'Bearer test-cron-token']), 'nagłówek po przepisaniu adresu przez Apache');
         eq(401, $with(['HTTP_X_CRON_TOKEN' => 'zly']), 'zły token w nagłówku');
         eq(401, $with([]), 'bez tokenu');
-        $r = http('GET', '/cron/run', [], ['token' => 'test-cron-token', 'task' => 'import']);
+        $r = App\Core\App::handle(new App\Core\Request('POST', '/cron/run', ['task' => 'import'], [], [], ['HTTP_X_CRON_TOKEN' => 'test-cron-token']));
         eq(200, $r->status);
         $j = json_decode($r->body, true);
         ok($j['ok']);

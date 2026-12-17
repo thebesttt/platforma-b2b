@@ -58,6 +58,15 @@ final class Consents
     /** Ile zgłoszeń dziennie przyjmuje ogólna strona zgody jednej firmy. Chroni przed zalaniem listy przez automat. */
     public const OPEN_DAILY_LIMIT = 200;
 
+    /**
+     * Limity stron zgody z listów: zgłoszeń dziennie na jedną firmę z listy i na całą firmę użytkownika,
+     * oraz potwierdzeń na jeden adres e-mail na dobę. Potwierdzenie idzie na adres wpisany przez odwiedzającego,
+     * więc bez limitu strona zgody mogłaby posłużyć do zasypywania cudzej skrzynki.
+     */
+    public const PROSPECT_DAILY_LIMIT = 10;
+    public const LETTER_DAILY_LIMIT = 200;
+    public const RECEIPTS_PER_ADDRESS = 3;
+
     /** Kod ogólnej strony zgody. Powstaje przy pierwszym użyciu. */
     public static function orgCode(array $org): string
     {
@@ -82,7 +91,8 @@ final class Consents
 
     public static function orgByCode(string $code): ?array
     {
-        return preg_match('/^[a-z2-9]{10}$/', $code) ? Db::get()->one('SELECT * FROM organizations WHERE consent_code = ?', [$code]) : null;
+        // Strona zgody zablokowanej firmy nie przyjmuje zgłoszeń. Wypisanie (/wypisz/) działa zawsze.
+        return preg_match('/^[a-z2-9]{10}$/', $code) ? Db::get()->one("SELECT * FROM organizations WHERE consent_code = ? AND status <> 'blocked'", [$code]) : null;
     }
 
     /**
@@ -147,7 +157,7 @@ final class Consents
             return null;
         }
         return Db::get()->one(
-            'SELECT p.*, o.name AS org_name, o.nip AS org_nip, o.address AS org_address, o.settings_json AS org_settings FROM prospects p JOIN organizations o ON o.id = p.org_id WHERE p.consent_code = ?',
+            "SELECT p.*, o.name AS org_name, o.nip AS org_nip, o.address AS org_address, o.settings_json AS org_settings FROM prospects p JOIN organizations o ON o.id = p.org_id WHERE p.consent_code = ? AND o.status <> 'blocked'",
             [$code]
         );
     }
@@ -203,6 +213,11 @@ final class Consents
         $email = mb_strtolower(trim((string) ($in['email'] ?? '')));
         if (!filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($email) > 200) {
             return ['ok' => false, 'error' => 'Wpisz poprawny adres e-mail.'];
+        }
+        $day = gmdate('Ymd');
+        if (\App\Core\Kv::hit('consent-prospect:' . (int) $p['id'] . ':' . $day, 86400) > self::PROSPECT_DAILY_LIMIT
+            || \App\Core\Kv::hit('consent-letter:' . (int) $p['org_id'] . ':' . $day, 86400) > self::LETTER_DAILY_LIMIT) {
+            return ['ok' => false, 'error' => 'Dziś nie przyjmujemy już zgłoszeń z tej strony. Prosimy spróbować jutro.'];
         }
         $report = ProspectAudit::report($p, $panelBase);
         $offer = ($in['agree'] ?? '') === '1';
@@ -402,6 +417,10 @@ final class Consents
                 $offer ? 'Oferta na ten adres ma teraz podstawę. Karta firmy: ' . $card
                     : 'Oferta e-mailem nadal wymaga zgody. Raport prowadzi z powrotem na stronę zgody. Karta firmy: ' . $card,
             ], static fn ($l) => $l !== null)), 'consent');
+            // Potwierdzenie na wpisany adres: najwyżej kilka na dobę, z dowolnej liczby stron zgody i adresów IP.
+            if (\App\Core\Kv::hit('consent-receipt:' . hash('sha256', mb_strtolower((string) $res['email'])), 86400) > self::RECEIPTS_PER_ADDRESS) {
+                return;
+            }
             $contact = Outreach::contact($orgId, (int) $res['contact_id']);
             $unsub = $contact ? Outreach::unsubUrl($contact, $panelBase) : '';
             $subject = $report !== null ? 'Raport z audytu strony ' . $report['host'] : 'Potwierdzenie zgody na ofertę od firmy ' . $p['org_name'];

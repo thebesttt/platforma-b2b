@@ -29,4 +29,5 @@ use App\Core\View;
     <p class="small muted" style="margin:0">Formularz wysłany w mniej niż 2 sekundy od otwarcia uznajemy za automat i pomijamy.</p>
   </section>
 </div>
-<script async src="/w/<?= e($w['public_id']) ?>.js"></script>
+<?php // Token podglądu: tylko ta strona może rozmawiać z widżetem z adresu panelu, z pominięciem listy stron i dziennego limitu. ?>
+<script async src="/w/<?= e($w['public_id']) ?>.js?pv=<?= e(\App\Modules\Inbound\Inbound::previewToken($w)) ?>"></script>

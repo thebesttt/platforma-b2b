@@ -53,7 +53,17 @@ final class Auth
     /** Administrator platformy (zmienna ADMIN_EMAILS) - np. ręczne wgrywanie decyzji UOKiK. */
     public static function isAdmin(): bool
     {
-        $email = mb_strtolower((string) (self::user()['email'] ?? ''));
+        return self::isAdminEmail((string) (self::user()['email'] ?? ''));
+    }
+
+    /**
+     * Czy adres jest na liście ADMIN_EMAILS. Takiego adresu nie da się dodać do zespołu innej firmy ani zarejestrować
+     * w otwartej rejestracji: uprawnienia administratora zależą od adresu, więc ktoś mógłby je przejąć,
+     * zakładając konto na adres administratora, który jeszcze nie ma konta.
+     */
+    public static function isAdminEmail(string $email): bool
+    {
+        $email = mb_strtolower(trim($email));
         $list = array_filter(array_map(static fn ($e) => mb_strtolower(trim($e)), explode(',', (string) Config::get('ADMIN_EMAILS'))));
         return $email !== '' && in_array($email, $list, true);
     }

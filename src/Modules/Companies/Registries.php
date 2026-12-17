@@ -68,6 +68,23 @@ final class Registries
         return ['ok' => true, 'assigned' => $answer === 'TAK', 'request' => self::request($j['result'], $date)];
     }
 
+    /**
+     * Kwota z KRS („1 000 000,00”, „5000,00”, „1.000.000,00”) jako liczba. Spacje (także twarde) i kropki to separatory tysięcy,
+     * przecinek oddziela grosze. Rzutowanie „(float)” ucinało tekst na pierwszej spacji: milion złotych dawał 1 zł,
+     * a spółka wyglądała na taką z minimalnym kapitałem. Null, gdy w polu nie ma kwoty.
+     */
+    public static function amount(string $raw): ?float
+    {
+        $s = preg_replace('/[\s\x{00A0}\x{202F}]+/u', '', $raw) ?? '';
+        if (str_contains($s, ',')) {
+            $s = str_replace('.', '', $s);
+            $s = str_replace(',', '.', $s);
+        } elseif (preg_match('/^\d{1,3}(\.\d{3})+$/', $s)) {
+            $s = str_replace('.', '', $s);
+        }
+        return preg_match('/^\d+(\.\d+)?$/', $s) ? (float) $s : null;
+    }
+
     /** Ile zapytań do wykazu VAT zostało dziś dla całego panelu (szacunek z naszego licznika). */
     public static function whiteListLeft(): int
     {
@@ -85,8 +102,8 @@ final class Registries
 
     private static function count(int $status): void
     {
-        $key = 'wl:calls:' . self::today();
-        Kv::set($key, (string) ((int) (Kv::get($key) ?? 0) + 1), 2 * 86400);
+        // Jedno zapytanie w bazie: dwa równoległe sprawdzenia nie zgubią się w liczniku dziennego limitu.
+        Kv::add('wl:calls:' . self::today(), 1, 2 * 86400);
         if ($status === 429) {
             Kv::set('wl:blocked:' . self::today(), '1', 2 * 86400);
         }
@@ -219,7 +236,7 @@ final class Registries
             'registered_at' => self::plDate($h['dataRejestracjiWKRS'] ?? null),
             'last_entry_at' => self::plDate($h['dataOstatniegoWpisu'] ?? null),
             'address' => trim(implode(' ', array_filter([($adr['ulica'] ?? '') . ' ' . ($adr['nrDomu'] ?? '') . (isset($adr['nrLokalu']) ? '/' . $adr['nrLokalu'] : ''), ($adr['kodPocztowy'] ?? '') . ' ' . ($adr['miejscowosc'] ?? '')]))),
-            'capital' => $kap ? (float) str_replace(',', '.', (string) ($kap['wartosc'] ?? '0')) : null,
+            'capital' => $kap ? self::amount((string) ($kap['wartosc'] ?? '')) : null,
             'board' => $board,
             'representation' => $d['dzial2']['reprezentacja']['sposobReprezentacji'] ?? null,
             'pkd' => $pkd,

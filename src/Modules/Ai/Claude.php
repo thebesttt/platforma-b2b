@@ -50,22 +50,25 @@ final class Claude
      *   w ciągu kilku minut (analiza, potem pytania) są rozliczane ułamkiem ceny.
      * @return array{ok: bool, text?: string, error?: string, usage?: array}
      */
-    public static function complete(string $system, string $user, int $maxTokens = 4000, ?string $cachedContext = null): array
+    public static function complete(string $system, string $user, int $maxTokens = 4000, ?string $cachedContext = null, array $history = []): array
     {
         if (!self::enabled()) {
             return ['ok' => false, 'error' => 'Funkcje AI są wyłączone: brak klucza ANTHROPIC_API_KEY.'];
         }
-        // Przydział AI z pakietu firmy. Zapytania bez firmy (test połączenia administratora, wiersz poleceń) nie są liczone.
+        // Przydział AI z pakietu firmy, rezerwowany przed wywołaniem. Zapytania bez firmy (test połączenia administratora,
+        // wiersz poleceń) nie są liczone.
         [$orgId, $kind] = self::scope();
-        if ($orgId > 0 && !\App\Core\Plans::aiAllowed($orgId, $kind)) {
+        $month = null;
+        if ($orgId > 0 && ($month = \App\Core\Plans::aiReserve($orgId, $kind)) === null) {
             return ['ok' => false, 'limit' => true, 'error' => \App\Core\Plans::aiLimitMessage($orgId)];
         }
         $model = \App\Core\Plans::model($orgId);
-        $content = $user;
+        $messages = self::turns($history, $user);
         if ($cachedContext !== null && trim($cachedContext) !== '') {
-            $content = [
+            // Dokumentacja na początku pierwszej wiadomości: ta sama pozycja przy każdym pytaniu, więc działa pamięć podręczna.
+            $messages[0]['content'] = [
                 ['type' => 'text', 'text' => $cachedContext, 'cache_control' => ['type' => 'ephemeral']],
-                ['type' => 'text', 'text' => $user],
+                ['type' => 'text', 'text' => $messages[0]['content']],
             ];
         }
         // Czat na stronie klienta: krótszy limit i jedno ponowienie, żeby odwiedzający nie czekał dłużej niż widżet.
@@ -74,10 +77,14 @@ final class Claude
             'model' => $model,
             'max_tokens' => $maxTokens,
             'system' => $system,
-            'messages' => [['role' => 'user', 'content' => $content]],
+            'messages' => $messages,
         ], $timeout, $retries);
         $j = json_decode($r['body'], true);
         if ($r['status'] !== 200 || !is_array($j)) {
+            // Usługa nie odpowiedziała: użycie wraca do przydziału firmy.
+            if ($month !== null) {
+                \App\Core\Plans::aiRelease($orgId, $kind, $month);
+            }
             return ['ok' => false, 'error' => self::failure($r, $j)];
         }
         $text = '';
@@ -87,10 +94,10 @@ final class Claude
             }
         }
         $usage = (array) ($j['usage'] ?? []);
-        // Zużycie: licznik pakietu (firma, miesiąc) i wpis w dzienniku z liczbą tokenów.
+        // Zużycie: tokeny do licznika pakietu (użycie zarezerwowane wyżej) i wpis w dzienniku.
         try {
-            if ($orgId > 0) {
-                \App\Core\Plans::aiRecord($orgId, $kind, $usage);
+            if ($month !== null) {
+                \App\Core\Plans::aiRecord($orgId, $kind, $usage, $month);
             }
             \App\Core\AuditLog::add('ai.call', null, null, [
                 'model' => $model, 'kind' => $kind,
@@ -109,6 +116,43 @@ final class Claude
         // (oferty, wiadomości, analizy).
         $text = str_replace(["\u{2013}", "\u{2014}"], '-', $text);
         return ['ok' => true, 'text' => $text, 'usage' => $usage];
+    }
+
+    /**
+     * Wiadomości do API: wcześniejsze wypowiedzi (najstarsza pierwsza) i bieżące pytanie. API wymaga, by rozmowa zaczynała się
+     * od użytkownika i by role się przeplatały, więc wypowiedzi asystenta na początku pomijamy, a sąsiednie tej samej roli łączymy.
+     * @param array<int, array{0: string, 1: string}> $history pary [rola, tekst]: user albo assistant
+     * @return array<int, array{role: string, content: string}>
+     */
+    public static function turns(array $history, string $user): array
+    {
+        $out = [];
+        foreach ([...$history, ['user', $user]] as [$role, $text]) {
+            $role = $role === 'assistant' ? 'assistant' : 'user';
+            $text = (string) $text;
+            if (trim($text) === '' || ($out === [] && $role === 'assistant')) {
+                continue;
+            }
+            if ($out !== [] && $out[count($out) - 1]['role'] === $role) {
+                $out[count($out) - 1]['content'] .= "\n\n" . $text;
+            } else {
+                $out[] = ['role' => $role, 'content' => $text];
+            }
+        }
+        return $out ?: [['role' => 'user', 'content' => $user]];
+    }
+
+    /** Tokeny wyszukiwania do licznika pakietu (użycie zarezerwowane przed wywołaniem) i wpis w dzienniku. */
+    private static function recordSearch(int $orgId, string $kind, ?string $month, string $model, array $usage, int $searches): void
+    {
+        try {
+            if ($month !== null) {
+                \App\Core\Plans::aiRecord($orgId, $kind, $usage, $month);
+            }
+            \App\Core\AuditLog::add('ai.search', null, null, ['model' => $model, 'kind' => $kind, 'searches' => $searches, 'input' => $usage['input_tokens'], 'output' => $usage['output_tokens']]);
+        } catch (\Throwable) {
+            // brak dziennika nie może zablokować odpowiedzi
+        }
     }
 
     /** Wersja narzędzia wyszukiwarki w Messages API: podstawowa, wywoływana bezpośrednio przez model. */
@@ -130,7 +174,8 @@ final class Claude
             return ['ok' => false, 'error' => 'Funkcje AI są wyłączone: brak klucza ANTHROPIC_API_KEY.'];
         }
         [$orgId, $kind] = self::scope();
-        if ($orgId > 0 && !\App\Core\Plans::aiAllowed($orgId, $kind)) {
+        $month = null;
+        if ($orgId > 0 && ($month = \App\Core\Plans::aiReserve($orgId, $kind)) === null) {
             return ['ok' => false, 'limit' => true, 'error' => \App\Core\Plans::aiLimitMessage($orgId)];
         }
         // Wyszukiwanie zawsze na głównym modelu: tańszy model z pakietu Podstawowego gorzej ocenia źródła.
@@ -156,6 +201,15 @@ final class Claude
             ], 240, 1);
             $j = json_decode($r['body'], true);
             if ($r['status'] !== 200 || !is_array($j)) {
+                // Błąd w pierwszej rundzie: nic nie zostało zużyte, użycie wraca do przydziału. Błąd w dalszej rundzie:
+                // wcześniejsze rundy kosztowały, więc użycie zostaje, a ich tokeny trafiają do licznika i dziennika.
+                if ($round === 0) {
+                    if ($month !== null) {
+                        \App\Core\Plans::aiRelease($orgId, $kind, $month);
+                    }
+                } else {
+                    self::recordSearch($orgId, $kind, $month, $model, $usage, $searches);
+                }
                 $msg = is_array($j) ? (string) ($j['error']['message'] ?? '') : '';
                 if (stripos($msg, 'web search') !== false && stripos($msg, 'not enabled') !== false) {
                     return ['ok' => false, 'error' => 'Wyszukiwarka internetowa jest wyłączona na koncie dostawcy AI. Włącza ją administrator panelu w ustawieniach konta Anthropic.'];
@@ -189,14 +243,7 @@ final class Claude
             }
             $messages[] = ['role' => 'assistant', 'content' => $j['content']];
         }
-        try {
-            if ($orgId > 0) {
-                \App\Core\Plans::aiRecord($orgId, $kind, $usage);
-            }
-            \App\Core\AuditLog::add('ai.search', null, null, ['model' => $model, 'kind' => $kind, 'searches' => $searches, 'input' => $usage['input_tokens'], 'output' => $usage['output_tokens']]);
-        } catch (\Throwable) {
-            // brak dziennika nie może zablokować odpowiedzi
-        }
+        self::recordSearch($orgId, $kind, $month, $model, $usage, $searches);
         if ($stop === 'max_tokens') {
             return ['ok' => false, 'error' => 'Odpowiedź modelu była za długa i została ucięta. Zawęź opis tego, czego szukasz.'];
         }
@@ -275,16 +322,23 @@ final class Claude
     /** Wyciąga obiekt JSON z odpowiedzi modelu (także gdy jest w bloku ```json). */
     public static function json(string $text): ?array
     {
-        if (preg_match('/```(?:json)?\s*(\{.*\})\s*```/s', $text, $m)) {
-            $text = $m[1];
-        } else {
-            $a = strpos($text, '{');
-            $b = strrpos($text, '}');
-            if ($a !== false && $b !== false && $b > $a) {
-                $text = substr($text, $a, $b - $a + 1);
+        // Najpierw cała odpowiedź, potem każdy blok kodu osobno (model bywa, że dopisze drugi blok z przykładem),
+        // na końcu tekst od pierwszej „{” do ostatniej „}”. Zachłanne „\{.*\}” sklejało dwa bloki w jeden nieprawidłowy JSON.
+        $candidates = [trim($text)];
+        if (preg_match_all('/```(?:json)?\s*(.*?)```/s', $text, $m)) {
+            array_push($candidates, ...array_map('trim', $m[1]));
+        }
+        $a = strpos($text, '{');
+        $b = strrpos($text, '}');
+        if ($a !== false && $b !== false && $b > $a) {
+            $candidates[] = substr($text, $a, $b - $a + 1);
+        }
+        foreach ($candidates as $c) {
+            $j = json_decode($c, true);
+            if (is_array($j)) {
+                return $j;
             }
         }
-        $j = json_decode($text, true);
-        return is_array($j) ? $j : null;
+        return null;
     }
 }

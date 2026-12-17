@@ -368,7 +368,9 @@ final class TenderController extends Controller
             return $this->notFound('Brak terminu w tym przetargu');
         }
         $d = Tenders::details($tender, false);
-        $esc = static fn (string $s) => str_replace(["\\", ';', ',', "\n"], ["\\\\", '\;', '\,', '\n'], $s);
+        // RFC 5545: ukośnik, średnik i przecinek poprzedzone „\”, nowa linia jako „\n”. Znak „\r” z nazwy zamawiającego
+        // usuwamy: inaczej mógłby zacząć w pliku nową właściwość wydarzenia.
+        $esc = static fn (string $s) => str_replace(["\\", ';', ',', "\r\n", "\r", "\n"], ["\\\\", '\;', '\,', '\n', '', '\n'], $s);
         $ev = static function (string $uid, string $startUtc, string $summary, string $desc, string $url) use ($esc): string {
             $start = gmdate('Ymd\THis\Z', strtotime($startUtc . ' UTC'));
             $alarm = "BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:" . $esc($summary) . "\r\nTRIGGER:-P2D\r\nEND:VALARM\r\n";

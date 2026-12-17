@@ -561,7 +561,7 @@ final class Checks
         $schema = [];
         foreach ($f['jsonld']['items'] ?? [] as $it) {
             foreach (['dateModified', 'datePublished'] as $k) {
-                if (preg_match('/^(\d{4}-\d{2}-\d{2})/', self::str($it[$k] ?? ''), $m)) {
+                if (preg_match('/^((\d{4})-(\d{2})-(\d{2}))/', self::str($it[$k] ?? ''), $m) && checkdate((int) $m[3], (int) $m[4], (int) $m[2])) {
                     $schema[$k] = $schema[$k] ?? $m[1];
                 }
             }
@@ -571,7 +571,10 @@ final class Checks
         }
         foreach ($schema as $key => $d) {
             foreach ($visible as $v) {
-                if (abs(strtotime($d) - strtotime($v)) <= 86400) {
+                $a = strtotime($d . ' 12:00 UTC');
+                $b = strtotime($v . ' 12:00 UTC');
+                // Nieprawidłowa data nie może wyjść na zgodną (strtotime zwraca false, a false - false daje 0).
+                if ($a !== false && $b !== false && abs($a - $b) <= 86400) {
                     return ['good', 'Data ' . self::pl($v) . ' widoczna i zgodna z ' . $key, $prev && !empty($prev['text_hash']) && $prev['text_hash'] !== ($s['text_hash'] ?? null) && ($prev['dates'] ?? []) !== $visible
                         ? 'Treść zmieniła się od poprzedniego audytu (inny skrót treści), więc zmiana daty jest uzasadniona.' : ''];
                 }
@@ -599,8 +602,10 @@ final class Checks
         $n = 0;
         foreach (Text::sentences($text) as $sentence) {
             // Waty, wolty i ampery tylko wielką literą: „w” i „a” to w polszczyźnie zwykłe słowa („2 w 1”).
-            if (preg_match('/(?<![\p{L}\d])\d[\d \x{00A0}.,]*\s?(?:' . self::UNITS . ')(?![\p{L}\d])/iu', $sentence)
-                || preg_match('/(?<![\p{L}\d])\d[\d \x{00A0}.,]*\s?(?:W|V|A)(?![\p{L}\d])/u', $sentence)) {
+            // Liczba ma najwyżej 30 znaków cyfr i separatorów, a kwantyfikator jest zaborczy: długi ciąg cyfr i spacji
+            // bez jednostki nie każe już silnikowi wyrażeń sprawdzać wszystkich podziałów (czas kwadratowy).
+            if (preg_match('/(?<![\p{L}\d])\d[\d \x{00A0}.,]{0,30}+\s?(?:' . self::UNITS . ')(?![\p{L}\d])/iu', $sentence)
+                || preg_match('/(?<![\p{L}\d])\d[\d \x{00A0}.,]{0,30}+\s?(?:W|V|A)(?![\p{L}\d])/u', $sentence)) {
                 $n++;
             }
         }
